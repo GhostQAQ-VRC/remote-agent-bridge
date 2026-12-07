@@ -1,0 +1,3 @@
+07833e483087f21bc5af7499c538c9351db5fdc05bab6421a9fc9e17c79bdb1d *MeshDesk-0.2.0-windows-x64.exe
+1744c729bba687a9d29ee878aed75c0782c0aee1fe613693cd17b5dba39dc1f3 *md-mcp-0.2.0-windows-x64.exe
+94ec732f7c05a372c7ba902a693e490831762fddf7a638c6eecb39bd68e9efa5 *md-server-0.2.0-windows-x64.exe

@@ -1,0 +1,6 @@
+# MeshDesk signaling server configuration
+# Run: target/release/md-server --config server/server.toml
+
+bind = "0.0.0.0:21116"
+max_devices = 10000
+log_level = "info"

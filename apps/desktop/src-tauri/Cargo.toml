@@ -1,0 +1,39 @@
+[package]
+name = "meshdesk"
+version.workspace = true
+edition.workspace = true
+
+[lib]
+name = "meshdesk_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+serde = { workspace = true }
+serde_json = { workspace = true }
+tokio = { workspace = true }
+tokio-util = { workspace = true }
+anyhow = { workspace = true }
+thiserror = { workspace = true }
+tracing = { workspace = true }
+tracing-subscriber = { workspace = true }
+tracing-appender = { workspace = true }
+base64 = { workspace = true }
+rand = { workspace = true }
+parking_lot = { workspace = true }
+uuid = { workspace = true }
+axum = { workspace = true }
+futures-util = { workspace = true }
+arboard = { workspace = true }
+md-core = { path = "../../../crates/md-core" }
+md-transport = { path = "../../../crates/md-transport" }
+md-capture = { path = "../../../crates/md-capture" }
+md-codec = { path = "../../../crates/md-codec" }
+md-input = { path = "../../../crates/md-input" }
+md-underlay = { path = "../../../crates/md-underlay" }
+md-mcp = { path = "../../../crates/md-mcp" }
+reqwest = { version = "0.12", default-features = false, features = ["blocking", "json", "rustls-tls"] }
+open = "5"

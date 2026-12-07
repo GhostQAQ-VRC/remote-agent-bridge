@@ -1,0 +1,12 @@
+[package]
+name = "md-codec"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+openh264 = { workspace = true }
+rayon = { workspace = true }
+thiserror = { workspace = true }
+
+[target.'cfg(windows)'.dependencies]
+windows = { workspace = true, features = ["Win32_Media_MediaFoundation", "Win32_System_Com", "Win32_System_Memory"] }

@@ -1,0 +1,16 @@
+[package]
+name = "md-input"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+md-capture = { path = "../md-capture" }
+thiserror = { workspace = true }
+
+[target.'cfg(windows)'.dependencies]
+windows = { workspace = true, features = [
+  "Win32_Foundation",
+  "Win32_UI_Input_KeyboardAndMouse",
+  "Win32_UI_WindowsAndMessaging",
+  "Win32_UI_WindowsAndMessaging",
+] }

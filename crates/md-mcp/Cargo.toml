@@ -1,0 +1,18 @@
+[package]
+name = "md-mcp"
+version.workspace = true
+edition.workspace = true
+license = "LicenseRef-Proprietary"
+description = "MCP server core and stdio bridge for MeshDesk"
+
+[dependencies]
+anyhow = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+tokio = { workspace = true }
+base64 = { workspace = true }
+arboard = { workspace = true }
+md-capture = { path = "../md-capture" }
+md-input = { path = "../md-input" }
+png = "0.17"
+encoding_rs = "0.8"

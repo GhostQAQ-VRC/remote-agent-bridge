@@ -1,0 +1,165 @@
+syntax = "proto3";
+
+package md.v1;
+
+message Hello {
+  uint32 version = 1;
+  bytes device_pub = 2;
+  bytes ephemeral_pub = 3;
+  bytes nonce = 4;
+  string platform = 5;
+  repeated string caps = 6;
+}
+
+message HelloAck {
+  uint32 version = 1;
+  bytes device_pub = 2;
+  bytes ephemeral_pub = 3;
+  bytes nonce = 4;
+  bytes sig = 5;
+  string platform = 6;
+  repeated string caps = 7;
+}
+
+message AuthRequest {
+  string password = 1;
+  bool request_2fa = 2;
+  string totp = 3;
+  string client_name = 4;
+  string permission = 5;
+}
+
+message AuthResponse {
+  bool ok = 1;
+  string error = 2;
+  bool need_2fa = 3;
+  PeerInfo peer = 4;
+  string permission = 5;  // granted permission: "control" | "view"
+}
+
+message PeerInfo {
+  string device_id = 1;
+  string name = 2;
+  string platform = 3;
+  repeated Display displays = 4;
+  bool audio = 5;
+  bool file = 6;
+  bool clipboard = 7;
+}
+
+message Display {
+  int32 id = 1;
+  int32 x = 2;
+  int32 y = 3;
+  uint32 w = 4;
+  uint32 h = 5;
+  double scale = 6;
+  string name = 7;
+  uint32 refresh_hz = 8;
+}
+
+message StartSession {
+  int32 display_id = 1;
+  string codec = 2;
+  uint32 max_fps = 3;
+  uint32 max_bitrate_kbps = 4;
+  bool clipboard = 5;
+  bool audio = 6;
+  bool view_only = 7;
+}
+
+message SessionAccepted {
+  string codec = 1;
+  uint32 fps = 2;
+  uint32 bitrate_kbps = 3;
+}
+
+message SessionRejected {
+  string reason = 1;
+}
+
+message MouseEvent {
+  uint32 mask = 1;
+  sint32 x = 2;
+  sint32 y = 3;
+  repeated string modifiers = 4;
+  sint32 wheel = 5;
+}
+
+message KeyEvent {
+  bool down = 1;
+  uint32 scancode = 2;
+  uint32 unicode = 3;
+  string key = 4;
+  repeated string modifiers = 5;
+  string mode = 6;
+}
+
+message ClipboardData {
+  string mime = 1;
+  bytes data = 2;
+  uint64 seq = 3;
+}
+
+message DisplayList {
+  repeated Display displays = 1;
+}
+
+message SelectDisplay {
+  int32 display_id = 1;
+}
+
+message Quality {
+  uint32 fps = 1;
+  uint32 bitrate_kbps = 2;
+  string codec = 3;
+}
+
+message Ping {
+  uint64 t_ms = 1;
+}
+
+message Pong {
+  uint64 t_ms = 1;
+}
+
+message Bye {
+  string reason = 1;
+}
+
+// Relayed MCP tool invocation (controller -> host) and its result (host -> controller).
+message McpCall {
+  string request_id = 1;
+  string tool = 2;
+  string args_json = 3;
+}
+
+message McpResult {
+  string request_id = 1;
+  bool ok = 2;
+  string payload_json = 3;
+  string error = 4;
+}
+
+message Control {
+  oneof msg {
+    Hello hello = 1;
+    HelloAck hello_ack = 2;
+    AuthRequest auth_req = 3;
+    AuthResponse auth_resp = 4;
+    StartSession start = 5;
+    SessionAccepted accepted = 6;
+    SessionRejected rejected = 7;
+    MouseEvent mouse = 8;
+    KeyEvent key = 9;
+    ClipboardData clipboard = 10;
+    DisplayList displays = 11;
+    SelectDisplay select_display = 12;
+    Quality quality = 13;
+    Ping ping = 14;
+    Pong pong = 15;
+    Bye bye = 16;
+    McpCall mcp_call = 17;
+    McpResult mcp_result = 18;
+  }
+}

@@ -1,0 +1,635 @@
+use crate::controller::ControllerHandle;
+use crate::dto::*;
+use crate::host::HostHandle;
+use crate::mcp_server::McpHandle;
+use crate::media::{MediaHub, VideoInfo};
+use md_core::device_code;
+use md_core::identity::Identity;
+use md_core::settings::{
+    history_push, upsert_device, DeviceRecord, Persisted, RecentEntry, Settings, TrustedDevice,
+};
+use md_core::util::{now_ms, platform_name};
+use md_underlay::{DiscoveryHandle, LocalPeer};
+use parking_lot::Mutex;
+use std::collections::HashSet;
+use std::path::PathBuf;
+use std::sync::Arc;
+use tauri::{AppHandle, Emitter, Manager};
+use tokio_util::sync::CancellationToken;
+
+#[derive(Clone)]
+pub struct Runtime {
+    pub inner: Arc<RuntimeInner>,
+}
+
+pub struct RuntimeInner {
+    pub app: AppHandle,
+    pub data_dir: PathBuf,
+    pub identity: Arc<Identity>,
+    pub state: Mutex<Persisted>,
+    pub host: Mutex<Option<Arc<HostHandle>>>,
+    pub controller: Mutex<Option<ControllerHandle>>,
+    pub controller_session: Mutex<Option<SessionDto>>,
+    pub host_session: Mutex<Option<SessionDto>>,
+    pub host_session_cancel: Mutex<Option<CancellationToken>>,
+    pub discovery: Mutex<Option<Arc<DiscoveryHandle>>>,
+    pub mcp: Mutex<Option<McpHandle>>,
+    pub mcp_audit: Mutex<Vec<McpAuditDto>>,
+    pub mcp_error: Mutex<Option<String>>,
+    pub last_peers: Mutex<String>,
+    pub media: MediaHub,
+}
+
+impl Runtime {
+    pub fn new(
+        app: AppHandle,
+        data_dir: PathBuf,
+        identity: Arc<Identity>,
+        mut persisted: Persisted,
+        media: MediaHub,
+    ) -> Self {
+        let settings = &mut persisted.settings;
+        if settings.device_name.trim().is_empty() {
+            settings.device_name = md_core::util::default_device_name();
+        }
+        for device in &mut persisted.devices {
+            device.code = display_code(&device.code);
+        }
+        let mut seen_devices = std::collections::HashSet::new();
+        persisted
+            .devices
+            .retain(|device| seen_devices.insert(normalize_code(&device.code)));
+        for entry in &mut persisted.history {
+            if let Some(code) = &entry.code {
+                entry.code = Some(display_code(code));
+            }
+        }
+        for device in &mut persisted.trusted {
+            device.code = display_code(&device.code);
+        }
+        let mut seen_trusted = std::collections::HashSet::new();
+        persisted
+            .trusted
+            .retain(|device| seen_trusted.insert(normalize_code(&device.code)));
+        if settings.mcp_token.trim().is_empty() {
+            settings.mcp_token = uuid::Uuid::new_v4().simple().to_string();
+        }
+        if settings.mcp_workspace.trim().is_empty() {
+            settings.mcp_workspace = md_mcp::default_workspace().display().to_string();
+        }
+        let easy = identity.easytier_ip();
+        if settings.underlays.easytier.virtual_ip != easy {
+            settings.underlays.easytier.virtual_ip = easy;
+        }
+        let n2n = identity.n2n_ip();
+        if settings.underlays.n2n.virtual_ip != n2n {
+            settings.underlays.n2n.virtual_ip = n2n;
+        }
+        let runtime = Self {
+            inner: Arc::new(RuntimeInner {
+                app,
+                data_dir,
+                identity,
+                state: Mutex::new(persisted),
+                host: Mutex::new(None),
+                controller: Mutex::new(None),
+                controller_session: Mutex::new(None),
+                host_session: Mutex::new(None),
+                host_session_cancel: Mutex::new(None),
+                discovery: Mutex::new(None),
+                mcp: Mutex::new(None),
+                mcp_audit: Mutex::new(Vec::new()),
+                mcp_error: Mutex::new(None),
+                last_peers: Mutex::new("[]".into()),
+                media,
+            }),
+        };
+        runtime.save();
+        runtime
+    }
+
+    pub fn identity(&self) -> &Arc<Identity> {
+        &self.inner.identity
+    }
+
+    pub fn settings(&self) -> Settings {
+        self.inner.state.lock().settings.clone()
+    }
+
+    pub fn password_set(&self) -> bool {
+        self.inner.state.lock().password_hash.is_some()
+    }
+
+    pub fn host_port(&self) -> u16 {
+        self.inner
+            .host
+            .lock()
+            .as_ref()
+            .map(|host| host.port)
+            .unwrap_or_else(|| self.settings().port)
+    }
+
+    pub fn save(&self) {
+        let state = self.inner.state.lock().clone();
+        if let Err(err) = state.save(&self.inner.data_dir) {
+            tracing::warn!(%err, "failed to persist state");
+        }
+    }
+
+    pub fn emit_state(&self) {
+        let snapshot = self.snapshot();
+        if let Err(err) = self.inner.app.emit("md://state", snapshot) {
+            tracing::warn!(%err, "emit state failed");
+        }
+    }
+
+    pub fn emit_event(&self, event: AppEventDto) {
+        if let Err(err) = self.inner.app.emit("md://event", event) {
+            tracing::warn!(%err, "emit event failed");
+        }
+    }
+
+    pub fn toast(&self, tone: &str, message: impl Into<String>) {
+        self.emit_event(AppEventDto::Toast {
+            tone: tone.to_string(),
+            message: message.into(),
+        });
+    }
+
+    pub fn snapshot(&self) -> SnapshotDto {
+        let (settings, first_run, password_set, mut devices, history, trusted) = {
+            let state = self.inner.state.lock();
+            (
+                state.settings.clone(),
+                state.first_run,
+                state.password_hash.is_some(),
+                state.devices.clone(),
+                state.history.clone(),
+                state.trusted.clone(),
+            )
+        };
+        let host_handle = self.inner.host.lock().clone();
+        let host_port = host_handle
+            .as_ref()
+            .map(|host| host.port)
+            .unwrap_or(settings.port);
+        let controller_session = self.inner.controller_session.lock().clone();
+        let host_session = self.inner.host_session.lock().clone();
+        let lan_peers = self
+            .inner
+            .discovery
+            .lock()
+            .as_ref()
+            .map(|discovery| discovery.peers())
+            .unwrap_or_default();
+        let lan_codes: HashSet<String> = lan_peers
+            .iter()
+            .map(|peer| normalize_code(&peer.code))
+            .collect();
+        let now = now_ms();
+        let mut seen_codes = HashSet::new();
+        devices.retain(|device| seen_codes.insert(normalize_code(&device.code)));
+        for device in &mut devices {
+            let online = lan_codes.contains(&normalize_code(&device.code))
+                || device
+                    .last_seen_at
+                    .map(|seen| now.saturating_sub(seen) < 10 * 60 * 1000)
+                    .unwrap_or(false);
+            device.online = Some(online);
+        }
+
+        let incoming_sessions = host_session
+            .as_ref()
+            .filter(|session| session.phase == "connected")
+            .map(|session| IncomingSessionDto {
+                id: session.id.clone(),
+                peer_name: session.peer.name.clone(),
+                peer_code: session.peer.code.clone(),
+                platform: session.peer.platform.clone(),
+                view_only: session.view_only,
+                started_at: session.started_at.unwrap_or(now),
+            })
+            .into_iter()
+            .collect();
+
+        let session = controller_session.or(host_session);
+
+        SnapshotDto {
+            identity: IdentityDto {
+                name: settings.device_name.clone(),
+                code: self.inner.identity.formatted_code(),
+                fingerprint: self.inner.identity.fingerprint.clone(),
+                platform: platform_name().to_string(),
+                public_key: self.inner.identity.public_key_b64.clone(),
+            },
+            settings,
+            host: HostDto {
+                listening: host_handle.is_some(),
+                port: host_port,
+                password_set,
+                sessions: incoming_sessions,
+            },
+            session,
+            devices,
+            history,
+            lan_peers,
+            trusted,
+            mcp: crate::mcp_server::runtime_state(self),
+            version: env!("CARGO_PKG_VERSION").to_string(),
+            first_run,
+        }
+    }
+
+    pub fn local_peer(&self) -> LocalPeer {
+        let settings = self.settings();
+        let port = self
+            .inner
+            .host
+            .lock()
+            .as_ref()
+            .map(|host| host.port)
+            .unwrap_or(0);
+        LocalPeer {
+            code: self.inner.identity.formatted_code(),
+            name: settings.device_name,
+            platform: platform_name().to_string(),
+            port,
+        }
+    }
+
+    pub fn update_discovery_local(&self) {
+        if let Some(discovery) = self.inner.discovery.lock().as_ref() {
+            discovery.set_local(self.local_peer());
+        }
+    }
+
+    pub fn start_discovery(&self) {
+        if !self.settings().lan_discovery {
+            return;
+        }
+        {
+            let guard = self.inner.discovery.lock();
+            if guard.is_some() {
+                return;
+            }
+        }
+        let handle = Arc::new(DiscoveryHandle::start(self.local_peer()));
+        *self.inner.discovery.lock() = Some(handle.clone());
+        let runtime = self.clone();
+        tauri::async_runtime::spawn(async move {
+            let mut ticker = tokio::time::interval(std::time::Duration::from_secs(3));
+            loop {
+                ticker.tick().await;
+                if runtime.inner.discovery.lock().is_none() {
+                    break;
+                }
+                let peers = handle.peers();
+                let json = serde_json::to_string(&peers).unwrap_or_default();
+                let changed = {
+                    let mut last = runtime.inner.last_peers.lock();
+                    if *last != json {
+                        *last = json;
+                        true
+                    } else {
+                        false
+                    }
+                };
+                if changed {
+                    runtime.emit_state();
+                }
+            }
+        });
+        self.update_discovery_local();
+        self.emit_state();
+    }
+
+    pub fn stop_discovery(&self) {
+        if let Some(handle) = self.inner.discovery.lock().take() {
+            handle.stop();
+        }
+        *self.inner.last_peers.lock() = "[]".into();
+        self.emit_state();
+    }
+
+    pub async fn start_host(&self) -> anyhow::Result<u16> {
+        if let Some(host) = self.inner.host.lock().as_ref() {
+            return Ok(host.port);
+        }
+        let port = self.settings().port;
+        let handle = crate::host::start(self.clone(), port).await?;
+        let actual = handle.port;
+        {
+            let mut guard = self.inner.host.lock();
+            if guard.is_none() {
+                *guard = Some(handle);
+            }
+        }
+        self.update_discovery_local();
+        self.save();
+        self.emit_state();
+        Ok(actual)
+    }
+
+    pub fn mcp_running(&self) -> bool {
+        self.inner.mcp.lock().is_some()
+    }
+
+    pub fn mcp_port(&self) -> u16 {
+        self.inner
+            .mcp
+            .lock()
+            .as_ref()
+            .map(|handle| handle.port)
+            .unwrap_or_else(|| self.settings().mcp_port)
+    }
+
+    pub fn mcp_error(&self) -> Option<String> {
+        self.inner.mcp_error.lock().clone()
+    }
+
+    pub fn mcp_audit(&self) -> Vec<McpAuditDto> {
+        self.inner.mcp_audit.lock().clone()
+    }
+
+    pub fn push_mcp_audit(&self, record: McpAuditDto) {
+        {
+            let mut audit = self.inner.mcp_audit.lock();
+            audit.insert(0, record);
+            audit.truncate(50);
+        }
+        self.emit_state();
+    }
+
+    pub async fn start_mcp(&self) -> anyhow::Result<u16> {
+        if let Some(handle) = self.inner.mcp.lock().as_ref() {
+            return Ok(handle.port);
+        }
+        let settings = self.settings();
+        let token = settings.mcp_token.clone();
+        if token.trim().is_empty() {
+            anyhow::bail!("MCP 访问令牌为空");
+        }
+        let handle = crate::mcp_server::start(self.clone(), settings.mcp_port, token).await?;
+        let port = handle.port;
+        *self.inner.mcp.lock() = Some(handle);
+        *self.inner.mcp_error.lock() = None;
+        self.emit_state();
+        Ok(port)
+    }
+
+    pub fn stop_mcp(&self) {
+        let handle = self.inner.mcp.lock().take();
+        if let Some(handle) = handle {
+            handle.cancel.cancel();
+        }
+        self.emit_state();
+    }
+
+    pub async fn mcp_remote_call(
+        &self,
+        tool: &str,
+        args: serde_json::Value,
+    ) -> Result<serde_json::Value, String> {
+        let session = self
+            .inner
+            .controller_session
+            .lock()
+            .clone()
+            .ok_or_else(|| "没有进行中的远程会话".to_string())?;
+        if session.phase != "connected" {
+            return Err("远程会话尚未建立完成".into());
+        }
+        if session.view_only || !session.control_allowed {
+            return Err("当前会话为仅查看，远端 AI 操作已被拒绝".into());
+        }
+        let cmd = self
+            .inner
+            .controller
+            .lock()
+            .as_ref()
+            .map(|handle| handle.cmd.clone())
+            .ok_or_else(|| "远程会话控制通道不可用".to_string())?;
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        cmd.send(crate::controller::ControllerCmd::McpCall {
+            tool: tool.to_string(),
+            args,
+            reply: tx,
+        })
+        .await
+        .map_err(|_| "远程会话已断开".to_string())?;
+        match tokio::time::timeout(std::time::Duration::from_secs(120), rx).await {
+            Ok(Ok(result)) => result,
+            Ok(Err(_)) => Err("远程会话未返回结果".into()),
+            Err(_) => Err("远程工具调用超时（120 秒）".into()),
+        }
+    }
+
+    pub fn stop_host(&self) {
+        let handle = self.inner.host.lock().take();
+        if let Some(handle) = handle {
+            handle.cancel.cancel();
+            if let Some(cancel) = handle.session_cancel.lock().take() {
+                cancel.cancel();
+            }
+        }
+        self.inner.host_session.lock().take();
+        self.update_discovery_local();
+        self.emit_state();
+    }
+
+    pub fn update_controller_session<F: FnOnce(&mut SessionDto)>(&self, id: &str, update: F) {
+        {
+            let mut guard = self.inner.controller_session.lock();
+            if let Some(session) = guard.as_mut() {
+                if session.id == id {
+                    update(session);
+                }
+            }
+        }
+        self.emit_state();
+    }
+
+    pub fn update_host_session<F: FnOnce(&mut SessionDto)>(&self, id: &str, update: F) {
+        {
+            let mut guard = self.inner.host_session.lock();
+            if let Some(session) = guard.as_mut() {
+                if session.id == id {
+                    update(session);
+                }
+            }
+        }
+        self.emit_state();
+    }
+
+    pub fn clear_controller(&self, session_id: &str) {
+        {
+            let matches = self
+                .inner
+                .controller_session
+                .lock()
+                .as_ref()
+                .map(|session| session.id == session_id)
+                .unwrap_or(false);
+            if matches {
+                *self.inner.controller_session.lock() = None;
+            }
+        }
+        self.emit_state();
+    }
+
+    pub fn clear_host_session(&self, session_id: &str) {
+        {
+            let matches = self
+                .inner
+                .host_session
+                .lock()
+                .as_ref()
+                .map(|session| session.id == session_id)
+                .unwrap_or(false);
+            if matches {
+                *self.inner.host_session.lock() = None;
+            }
+        }
+        self.emit_state();
+    }
+
+    pub fn add_trusted_peer(
+        &self,
+        code: String,
+        name: String,
+        platform: String,
+        fingerprint: String,
+    ) {
+        let code = display_code(&code);
+        let now = now_ms();
+        {
+            let mut state = self.inner.state.lock();
+            state
+                .trusted
+                .retain(|device| normalize_code(&device.code) != code);
+            state.trusted.push(TrustedDevice {
+                code: code.clone(),
+                name: name.clone(),
+                platform: platform.clone(),
+                trusted_at: now,
+                fingerprint: fingerprint.clone(),
+            });
+            upsert_device(
+                &mut state.devices,
+                DeviceRecord {
+                    code,
+                    name,
+                    platform,
+                    trusted: true,
+                    online: Some(true),
+                    last_seen_at: Some(now),
+                    last_route: None,
+                    last_addr: None,
+                    rtt_ms: None,
+                    favorite: None,
+                },
+            );
+        }
+        self.save();
+        self.emit_state();
+    }
+
+    pub fn remove_trusted(&self, code: &str) {
+        let code = normalize_code(code);
+        {
+            let mut state = self.inner.state.lock();
+            state
+                .trusted
+                .retain(|device| normalize_code(&device.code) != code);
+            if let Some(device) = state
+                .devices
+                .iter_mut()
+                .find(|device| normalize_code(&device.code) == code)
+            {
+                device.trusted = false;
+            }
+        }
+        self.save();
+        self.emit_state();
+    }
+
+    pub fn record_device(
+        &self,
+        code: &str,
+        name: &str,
+        platform: &str,
+        route: &str,
+        addr: &str,
+        rtt_ms: Option<u32>,
+    ) {
+        let code = display_code(code);
+        let now = now_ms();
+        {
+            let mut state = self.inner.state.lock();
+            upsert_device(
+                &mut state.devices,
+                DeviceRecord {
+                    code,
+                    name: name.to_string(),
+                    platform: platform.to_string(),
+                    trusted: false,
+                    online: Some(true),
+                    last_seen_at: Some(now),
+                    last_route: Some(route.to_string()),
+                    last_addr: Some(addr.to_string()),
+                    rtt_ms,
+                    favorite: None,
+                },
+            );
+        }
+        self.save();
+    }
+
+    pub fn push_history(&self, entry: RecentEntry) {
+        {
+            let mut state = self.inner.state.lock();
+            history_push(&mut state.history, entry);
+        }
+        self.save();
+        self.emit_state();
+    }
+
+    pub fn set_fullscreen(&self, fullscreen: bool) {
+        if let Some(window) = self.inner.app.get_webview_window("main") {
+            let _ = window.set_fullscreen(fullscreen);
+        }
+    }
+
+    pub fn shutdown(&self) {
+        self.stop_host();
+        self.stop_mcp();
+        self.stop_discovery();
+        if let Some(controller) = self.inner.controller.lock().take() {
+            controller.cancel.cancel();
+        }
+        self.save();
+    }
+
+    pub fn set_video_info(&self, width: u32, height: u32, display_id: i32, codec: &str) {
+        self.inner.media.set_info(VideoInfo {
+            width,
+            height,
+            codec: codec.to_string(),
+            display_id,
+        });
+    }
+}
+
+/// Format a code for display/storage: 18 uppercase Base32 chars grouped in 6s.
+pub fn display_code(code: &str) -> String {
+    device_code::format(&normalize_code(code))
+}
+
+pub fn normalize_code(code: &str) -> String {
+    device_code::normalize(code).unwrap_or_else(|| {
+        code.chars()
+            .filter(|c| c.is_ascii_alphanumeric())
+            .map(|c| c.to_ascii_uppercase())
+            .collect()
+    })
+}

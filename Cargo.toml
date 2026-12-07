@@ -1,0 +1,53 @@
+[workspace]
+resolver = "2"
+members = [
+  "crates/md-core",
+  "crates/md-transport",
+  "crates/md-capture",
+  "crates/md-codec",
+  "crates/md-input",
+  "crates/md-underlay",
+  "crates/md-cli",
+  "crates/md-mcp",
+  "apps/desktop/src-tauri",
+  "server/md-server",
+]
+
+[workspace.package]
+version = "0.2.0"
+edition = "2021"
+
+[workspace.dependencies]
+anyhow = "1"
+thiserror = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["full"] }
+tokio-util = { version = "0.7", features = ["rt"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+tracing-appender = "0.2"
+prost = "0.13"
+rand = "0.8"
+parking_lot = "0.12"
+uuid = { version = "1", features = ["v4"] }
+base64 = "0.22"
+dirs = "6"
+blake2 = "0.10"
+ed25519-dalek = { version = "2", features = ["rand_core"] }
+x25519-dalek = { version = "2", features = ["static_secrets"] }
+crypto_secretbox = "0.1"
+argon2 = "0.5"
+zeroize = "1"
+rayon = "1.10"
+arboard = "3.4"
+windows = "0.58"
+openh264 = "0.9"
+axum = { version = "0.8", features = ["ws"] }
+futures-util = "0.3"
+
+[profile.release]
+opt-level = 2
+lto = "thin"
+codegen-units = 4
+strip = true

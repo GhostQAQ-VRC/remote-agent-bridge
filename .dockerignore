@@ -1,0 +1,10 @@
+target
+**/target
+node_modules
+**/node_modules
+_src_rustdesk
+apps/desktop/dist
+apps/desktop/shots
+tests/e2e
+.git
+*.log

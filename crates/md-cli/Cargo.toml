@@ -1,0 +1,15 @@
+[package]
+name = "md-cli"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+md-core = { path = "../md-core" }
+md-transport = { path = "../md-transport" }
+md-capture = { path = "../md-capture" }
+md-codec = { path = "../md-codec" }
+tokio = { workspace = true }
+anyhow = { workspace = true }
+tracing = { workspace = true }
+tracing-subscriber = { workspace = true }
+clap = { version = "4", features = ["derive"] }

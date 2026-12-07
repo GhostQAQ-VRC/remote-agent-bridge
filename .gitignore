@@ -1,0 +1,27 @@
+# Rust build output
+/target
+
+# Frontend
+/apps/desktop/node_modules
+/apps/desktop/dist
+/apps/desktop/shots
+/apps/desktop/scripts/*.log
+
+# Local test artefacts
+/tests
+/tests/tmp-cli-identity
+/tests/capture-test.bmp
+/tests/server.log
+
+# Reference source (AGPL, not part of this repository)
+/_src_rustdesk
+
+# Logs
+*.log
+
+# Local project brief (not part of the public source tree)
+/MeshDesk_项目启动提示词.md
+
+# Screenshots containing a real desktop
+/docs/screenshots/real-*.png
+/apps/desktop/docs/screenshots

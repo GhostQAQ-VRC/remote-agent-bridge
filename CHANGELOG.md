@@ -1,0 +1,81 @@
+# Changelog
+
+All notable changes to MeshDesk. This project is pre-1.0; interfaces may change.
+
+## [0.2.0] — 2026-12-08
+
+### Added
+
+- H.265/HEVC encoding through a Windows Media Foundation synchronous MFT, with WebCodecs
+  `hvcC` decoding (VPS/SPS/PPS), keyframe detection and automatic H.264 fallback when no HEVC
+  encoder is present.
+- Frame-rate controls: default 60 FPS, fixed 30–360 FPS, or “match remote” which takes
+  `min(remote refresh, local refresh)` (144→144, remote 300 with a 144 Hz local panel→144).
+- Settings → 串流 page with codec capability detection (encoder + WebCodecs decoder) and display
+  refresh-rate readout.
+- GitHub Releases update feed: startup check, sidebar badge, About-page release notes and
+  download link (`GhostQAQ-VRC/remote-agent-bridge`).
+- Version bumped to 0.2.0.
+
+### Notes
+
+- H.265 requires a synchronous HEVC MFT on the host and HEVC decoding support in the client
+  WebView. The UI reports both capabilities; otherwise the stream falls back to H.264.
+- Android and Linux clients are not included in this release.
+
+## [0.1.0] — 2026-12-08
+
+### Added
+
+- Tauri 2 desktop client with a Claude-inspired design system (light / dark / system).
+- Six accent palettes (clay, sage, ocean, plum, amber, slate) and four visual styles
+  (Claude classic, modern, editorial, soft), all driven by CSS variables and persisted per device.
+- First-run onboarding, home dashboard, devices, history, settings (appearance, security,
+  network underlays, about), share QR, trusted devices.
+- Rust core: MD/1 framing, prost control protocol, Ed25519 identity, X25519 handshake,
+  BLAKE2b session keys, XSalsa20-Poly1305 frame encryption, SAS, Argon2id passwords.
+- TCP transport with encrypted control/video multiplexing and strict replay protection.
+- Windows DXGI Desktop Duplication capture with cursor compositing and multi-display listing.
+- OpenH264 H.264 encode, BGRA → I420 conversion, WebCodecs decode + canvas rendering.
+- SendInput mouse/keyboard injection with absolute virtual-desktop mapping.
+- Host listener with per-connection approval, SAS comparison, 5-attempt lockout and
+  concurrent-handshake limits.
+- Controller with parallel candidate probing (cache / LAN / direct / IPv6 / EasyTier / N2N),
+  automatic failover and a live path display.
+- UDP LAN discovery on port 21118 with device code, name, platform and port.
+- Text clipboard sync, display switching, quality presets, live FPS/bitrate/RTT stats.
+- Local loopback WebSocket media bridge with a per-launch token.
+- Built-in Streamable-HTTP MCP server (loopback + bearer token) with 12 desktop tools:
+  file list/read/write, shell, screen capture, mouse/keyboard, clipboard, processes, system/session
+  info. Every tool accepts `target=local|remote`.
+- `md-mcp` stdio bridge for Claude Desktop/Cursor/Claude Code, plus an encrypted `McpCall` /
+  `McpResult` control-message relay so a controller-hosted MCP server can operate the remote host.
+- MCP permission switches (read/write/shell/input/clipboard), workspace confinement, host-side
+  remote-AI consent, in-memory audit feed, and an AI page with client setup snippets.
+- Optional signaling server (`md-server`) with health, version and register/lookup WebSocket.
+- Headless `md-cli` with host, connect, selfcheck and capture/encode probe commands.
+- 23 unit/integration tests, clippy-clean workspace, Playwright visual QA, two-instance
+  end-to-end verification, and a controller→host MCP relay test.
+
+### Fixed / refined
+
+- Password dialog local state is reset per handshake; reconnect no longer leaves the Connect
+  button disabled.
+- Stale `ended` events from a previous session no longer wipe a new session's password prompt.
+- Paste uses a native clipboard command, so WebView2 does not show a read-permission prompt.
+- QR tiles are sized by their image so the code fills the square (no blank right/bottom edge).
+- Local cursor is visible during control; the session toolbar labels `控制中` / `仅查看` and a
+  view-only banner can re-request control (reconnect + password + host approval).
+- Private underlay addresses (LAN / EasyTier / N2N / relay / cache) are hidden by default;
+  the stats panel offers an explicit “显示地址” toggle and share invites contain no IP.
+- FRP settings now include auth/token, protocol, TLS, proxy, health check and log parameters,
+  plus a “复制 frpc.toml” action.
+- EasyTier settings now match the upstream advanced UI: hostname, network, subnet proxy, 26
+  feature toggles, VPN portal, TCP/UDP/WG listeners, TUN/MTU, recv limit, whitelist, custom
+  routes, SOCKS5, exit nodes, listener mapping, port forwarding and access control
+  (“复制 easytier.toml”).
+- Intel Arc / B580 remote image no longer renders dark: DXGI FP16 desktop surfaces are handled
+  by requesting BGRA8 via `DuplicateOutput1`, converting per-format when needed, and falling
+  back to GDI when DXGI is non-SDR or fails; staging is recreated on format changes.
+- Added an H.264 mid-gray round-trip test to guard capture/encode/decode contrast.
+- `md-server` is a standalone, separately built binary with TOML config and its own README.
