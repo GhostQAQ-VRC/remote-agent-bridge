@@ -1,4 +1,4 @@
-# Verification Report — MeshDesk 0.3.0
+# Verification Report — MeshDesk 0.3.1
 
 Date: 2026-12-08
 Host: Windows 11 26200 (x64), 1920×1080 · WebView2 158.0.4370.61
@@ -266,7 +266,7 @@ tokens wrap inside the code block).
 
 ## 8. Release build
 
-`tauri build --no-bundle` completes and produces `target/release/meshdesk.exe` (18.7 MB) with
+`tauri build --no-bundle` completes and produces `target/release/meshdesk.exe` (18.9 MB) with
 embedded frontend assets (final build log: `Finished release profile in 1m 06s`). The release
 binary was smoke-tested with CDP over the embedded `http://tauri.localhost/` page: the app
 shell loaded, the host auto-started on 21118, the controller reconnected, the host approved

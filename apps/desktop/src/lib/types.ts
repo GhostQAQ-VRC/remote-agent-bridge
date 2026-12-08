@@ -277,6 +277,21 @@ export interface SshConnectOptions {
   rows: number;
 }
 
+export interface DiagStep {
+  label: string;
+  status: 'ok' | 'warn' | 'fail' | 'info';
+  detail: string;
+  ms?: number;
+}
+
+export interface UnderlayDiag {
+  kind: string;
+  ok: boolean;
+  summary: string;
+  steps: DiagStep[];
+  checkedAt: number;
+}
+
 export interface UpdateAsset {
   name: string;
   url: string;

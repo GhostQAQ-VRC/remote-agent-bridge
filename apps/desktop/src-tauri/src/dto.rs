@@ -115,6 +115,26 @@ pub struct SessionDto {
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
+pub struct DiagStepDto {
+    pub label: String,
+    pub status: String,
+    pub detail: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ms: Option<u64>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UnderlayDiagDto {
+    pub kind: String,
+    pub ok: bool,
+    pub summary: String,
+    pub steps: Vec<DiagStepDto>,
+    pub checked_at: u64,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct SshEventDto {
     pub id: String,
     pub kind: String,

@@ -11,6 +11,7 @@ import type {
   Settings,
   SshConnectOptions,
   SshEvent,
+  UnderlayDiag,
   UpdateInfo,
 } from './types';
 import { mockBridge } from './mock';
@@ -54,6 +55,7 @@ export interface Bridge {
   sshWrite(id: string, data: string): Promise<void>;
   sshDisconnect(id: string): Promise<void>;
   onSsh(cb: (e: SshEvent) => void): () => void;
+  diagnoseUnderlay(kind: string): Promise<UnderlayDiag>;
   addTrusted(code: string, name: string, platform: string): Promise<void>;
   removeTrusted(code: string): Promise<void>;
   shareInfo(): Promise<{ code: string; lan: string[]; port: number }>;
@@ -200,6 +202,9 @@ class TauriBridge implements Bridge {
     return () => {
       void unlisten.then((fn) => fn());
     };
+  }
+  diagnoseUnderlay(kind: string): Promise<UnderlayDiag> {
+    return invoke('diagnose_underlay', { kind });
   }
   addTrusted(code: string, name: string, platform: string): Promise<void> {
     return invoke('add_trusted', { code, name, platform });

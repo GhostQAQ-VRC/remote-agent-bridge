@@ -1,5 +1,6 @@
 mod commands;
 mod controller;
+mod diagnose;
 mod dto;
 mod host;
 mod mcp_server;
@@ -73,6 +74,8 @@ pub fn run() {
             commands::ssh_connect,
             commands::ssh_write,
             commands::ssh_disconnect,
+            diagnose::diagnose_underlay,
+            diagnose::diagnose_underlay,
             update::check_update,
             update::open_release,
             commands::set_settings,

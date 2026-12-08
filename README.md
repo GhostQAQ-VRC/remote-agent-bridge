@@ -58,6 +58,8 @@
 - **完整 EasyTier 参数**：主机名、网络名/密钥、子网代理 CIDR、26 项功能开关、VPN Portal、
   TCP/UDP/WG 监听（可增删）、TUN 名称、MTU、实例收包上限、网络白名单、自定义路由、
   SOCKS5、出口节点、监听映射、端口转发、访问控制，并可复制 easytier.toml
+- **虚拟网络诊断**：EasyTier/N2N/FRP/信令逐项检查中继 DNS/TCP、sidecar 进程、虚拟网卡与本地监听；
+  启用即自动诊断，状态从“待诊断”变为“检查通过 / 有失败项”
 - **MCP / AI 工具链**：内置 Streamable HTTP MCP 服务端（`/mcp`、Bearer Token）与
   `md-mcp.exe` stdio 桥接；12 个工具覆盖文件读写、命令、截图、鼠标键盘、剪贴板、进程；
   所有工具支持 `target=local|remote`，可沿加密会话操作远端目标
@@ -235,7 +237,9 @@ crate 依赖：`apps/desktop` → `md-transport` / `md-capture` / `md-codec` / `
 ## 当前限制
 
 - 仅 Windows 采集/注入；macOS/Linux 尚未实现（crate 已隔离平台代码）。
-- EasyTier / N2N / FRP 的配置与确定性虚拟 IP 已有，但 sidecar 进程尚未随客户端启动。
+- EasyTier / N2N / FRP 的配置与确定性虚拟 IP 已有，但 sidecar 进程尚未随客户端启动；
+  使用“网络接入 → 诊断连接”确认中继、进程与虚拟网卡状态；详见
+  [`docs/UNDERLAYS.md`](docs/UNDERLAYS.md)。
 - MCP 服务默认只监听回环地址；远端调用需要目标主机显式开启，且没有逐次人工确认。
   详见 [`docs/MCP.md`](docs/MCP.md)。
 - H.265 编码依赖 Windows 的同步 HEVC MFT；没有编码器的机器会回退 H.264。Android/Linux

@@ -11,6 +11,7 @@ import type {
   Settings,
   SshEvent,
   TrustedDevice,
+  UnderlayDiag,
   UpdateInfo,
 } from './types';
 
@@ -315,7 +316,7 @@ function baseSnapshot(): AppSnapshot {
       error: null,
       workspace: defaultSettings.mcpWorkspace,
     },
-    version: '0.3.0 (dev)',
+    version: '0.3.1 (dev)',
     firstRun: false,
   };
 }
@@ -715,8 +716,8 @@ class MockBridge {
   }
   async checkUpdate(): Promise<UpdateInfo> {
     return {
-      current: '0.3.0',
-      latest: '0.3.0',
+      current: '0.3.1',
+      latest: '0.3.1',
       available: false,
       url: 'https://github.com/GhostQAQ-VRC/remote-agent-bridge/releases',
       notes: '',
@@ -725,6 +726,19 @@ class MockBridge {
     };
   }
   async openRelease(): Promise<void> {}
+  async diagnoseUnderlay(kind: string): Promise<UnderlayDiag> {
+    return {
+      kind,
+      ok: false,
+      summary: '1 项失败 · 预览数据',
+      steps: [
+        { label: '中继 TCP', status: 'ok', detail: 'relay.example.com:11010 可连接', ms: 42 },
+        { label: 'sidecar 进程', status: 'fail', detail: '未检测到 easytier-core，MeshDesk 不会自动启动 sidecar' },
+        { label: '虚拟网卡', status: 'fail', detail: '本机未找到 10.126.77.14' },
+      ],
+      checkedAt: Date.now(),
+    };
+  }
   private sshListeners = new Set<(e: SshEvent) => void>();
   async sshConnect(): Promise<string> {
     const id = 'mock-ssh';

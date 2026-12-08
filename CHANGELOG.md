@@ -2,6 +2,22 @@
 
 All notable changes to MeshDesk. This project is pre-1.0; interfaces may change.
 
+## [0.3.1] — 2026-12-08
+
+### Added
+
+- Underlay diagnostics for EasyTier, N2N, FRP and the signaling server: relay TCP/DNS checks,
+  sidecar process detection, virtual-IP presence and local listen-port checks, with per-step
+  latency and failure details.
+- Enabling an underlay automatically runs diagnostics after the settings are saved; the row
+  status now shows 待诊断 / 检查通过 / 有失败项 instead of an ambiguous “等待 sidecar”.
+- The EasyTier/FRP notes now state that MeshDesk stores and generates configuration but does not
+  start sidecar processes itself.
+
+### Fixed
+
+- Removed the fake “测试连接” toast for the signaling server; it now performs real diagnostics.
+
 ## [0.3.0] — 2026-12-08
 
 ### Added

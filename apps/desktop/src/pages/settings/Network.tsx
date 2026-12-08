@@ -16,7 +16,7 @@ import {
 } from 'lucide-react';
 import { useApp } from '../../store/app';
 import { bridge } from '../../lib/bridge';
-import type { Settings } from '../../lib/types';
+import type { Settings, UnderlayDiag } from '../../lib/types';
 import {
   Badge,
   Button,
@@ -151,12 +151,87 @@ function Field({
   );
 }
 
+function UnderlayDiagnostics({
+  kind,
+  state,
+  onRun,
+}: {
+  kind: string;
+  state?: { loading: boolean; result?: UnderlayDiag; error?: string };
+  onRun: () => void;
+}) {
+  return (
+    <div className="mt-3 rounded-[9px] border border-line/70 bg-surface/50 p-3">
+      <div className="flex items-center justify-between gap-3">
+        <div className="min-w-0">
+          <div className="flex items-center gap-1.5 text-[10.5px] font-medium text-ink-2">
+            <Radar size={11} className="text-accent" /> 连接诊断
+          </div>
+          <div className="mt-0.5 text-[9.5px] leading-relaxed text-ink-4">
+            检查中继 TCP、sidecar 进程、虚拟网卡与本地监听；不会修改配置。
+          </div>
+        </div>
+        <Button
+          size="sm"
+          variant="secondary"
+          loading={state?.loading}
+          icon={<Radar size={12} />}
+          onClick={onRun}
+          className="shrink-0"
+        >
+          诊断连接
+        </Button>
+      </div>
+      {state?.error && (
+        <div className="mt-2 rounded-[7px] bg-bad-soft/50 px-2.5 py-1.5 text-[10px] text-bad">
+          诊断失败：{state.error}
+        </div>
+      )}
+      {state?.result && (
+        <div className="mt-3 border-t border-line/60 pt-2.5">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[10px] font-medium text-ink-2">{state.result.summary}</span>
+            <Badge tone={state.result.ok ? 'ok' : 'bad'}>{state.result.ok ? '通过' : '需处理'}</Badge>
+          </div>
+          <div className="mt-1.5 space-y-1">
+            {state.result.steps.map((step, index) => (
+              <div key={`${step.label}-${index}`} className="flex items-start gap-2 text-[9.5px] leading-relaxed">
+                <span
+                  className={cn(
+                    'mt-[4px] h-[5px] w-[5px] shrink-0 rounded-full',
+                    step.status === 'ok'
+                      ? 'bg-ok'
+                      : step.status === 'fail'
+                        ? 'bg-bad'
+                        : step.status === 'warn'
+                          ? 'bg-warn'
+                          : 'bg-ink-4',
+                  )}
+                />
+                <span className="w-[78px] shrink-0 text-ink-3">{step.label}</span>
+                <span className="min-w-0 flex-1 text-ink-2">{step.detail}</span>
+                {step.ms != null && <span className="font-mono text-ink-4">{step.ms}ms</span>}
+              </div>
+            ))}
+          </div>
+          <div className="mt-1.5 text-[8.5px] text-ink-4">
+            {new Date(state.result.checkedAt).toLocaleTimeString('zh-CN', { hour12: false })}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function NetworkSettings() {
   const snapshot = useApp((s) => s.snapshot)!;
   const updateSettings = useApp((s) => s.updateSettings);
   const pushToast = useApp((s) => s.pushToast);
   const [open, setOpen] = useState<Record<string, boolean>>({});
-  const [testing, setTesting] = useState(false);
+
+  const [diag, setDiag] = useState<
+    Record<string, { loading: boolean; result?: UnderlayDiag; error?: string }>
+  >({});
 
   const { settings, host, lanPeers } = snapshot;
   const u = settings.underlays;
@@ -175,6 +250,33 @@ export function NetworkSettings() {
 
   const toggleExpand = (key: string) =>
     setOpen((prev) => ({ ...prev, [key]: !prev[key] }));
+
+  const runDiag = async (kind: string) => {
+    setDiag((prev) => ({ ...prev, [kind]: { loading: true } }));
+    try {
+      const result = await bridge.diagnoseUnderlay(kind);
+      setDiag((prev) => ({ ...prev, [kind]: { loading: false, result } }));
+    } catch (err) {
+      setDiag((prev) => ({ ...prev, [kind]: { loading: false, error: String(err) } }));
+    }
+  };
+
+  const diagStatus = (kind: string, enabled: boolean | undefined) => {
+    if (!enabled) return '已停用';
+    const state = diag[kind];
+    if (!state) return '待诊断';
+    if (state.loading) return '诊断中';
+    if (state.error) return '诊断失败';
+    return state.result?.ok ? '检查通过' : '有失败项';
+  };
+
+  const diagTone = (kind: string, enabled: boolean | undefined): StatusTone => {
+    if (!enabled) return 'neutral';
+    const state = diag[kind];
+    if (!state) return 'warn';
+    if (state.loading) return 'warn';
+    return state.result?.ok ? 'ok' : 'warn';
+  };
 
   const copyFrpConfig = () => {
     const f = u.frp;
@@ -444,9 +546,12 @@ export function NetworkSettings() {
             title="EasyTier"
             description="sidecar 虚拟局域网 · 完整高级设置（EasyTier 对齐）"
             enabled={u.easytier.enabled}
-            onToggle={(v) => setUnderlay('easytier', { enabled: v })}
-            status={u.easytier.enabled ? '等待 sidecar' : '已停用'}
-            tone={u.easytier.enabled ? 'warn' : 'neutral'}
+            onToggle={(v) => {
+              setUnderlay('easytier', { enabled: v });
+              if (v) window.setTimeout(() => void runDiag('easytier'), 700);
+            }}
+            status={diagStatus('easytier', u.easytier.enabled)}
+            tone={diagTone('easytier', u.easytier.enabled)}
             expandable
             expanded={!!open.easytier}
             onExpand={() => toggleExpand('easytier')}
@@ -1011,8 +1116,8 @@ export function NetworkSettings() {
               <div className="flex items-start gap-2">
                 <div className="min-w-0 flex-1">
                   <SettingsNote icon={<Info size={10.5} />}>
-                    以上字段与 EasyTier 高级设置对齐；easytier-core 以独立 sidecar 运行，
-                    客户端负责启动、停止与崩溃重启。未安装 sidecar 时本项保持待命。
+                    以上字段与 EasyTier 高级设置对齐。MeshDesk 目前只保存配置并生成 TOML，
+                    不会自动启动 sidecar；请用下方“诊断连接”检查中继、虚拟网卡和 easytier-core 是否就绪。
                   </SettingsNote>
                 </div>
                 <Button
@@ -1025,6 +1130,11 @@ export function NetworkSettings() {
                   复制 easytier.toml
                 </Button>
               </div>
+              <UnderlayDiagnostics
+                kind="easytier"
+                state={diag.easytier}
+                onRun={() => void runDiag('easytier')}
+              />
             </div>
           </UnderlayRow>
           <UnderlayRow
@@ -1033,9 +1143,12 @@ export function NetworkSettings() {
             title="N2N"
             description="sidecar 虚拟局域网 · 10.127.0.0/16"
             enabled={u.n2n.enabled}
-            onToggle={(v) => setUnderlay('n2n', { enabled: v })}
-            status={u.n2n.enabled ? '等待 sidecar' : '已停用'}
-            tone={u.n2n.enabled ? 'warn' : 'neutral'}
+            onToggle={(v) => {
+              setUnderlay('n2n', { enabled: v });
+              if (v) window.setTimeout(() => void runDiag('n2n'), 700);
+            }}
+            status={diagStatus('n2n', u.n2n.enabled)}
+            tone={diagTone('n2n', u.n2n.enabled)}
             expandable
             expanded={!!open.n2n}
             onExpand={() => toggleExpand('n2n')}
@@ -1071,6 +1184,11 @@ export function NetworkSettings() {
                 </div>
               </Field>
             </div>
+            <UnderlayDiagnostics
+              kind="n2n"
+              state={diag.n2n}
+              onRun={() => void runDiag('n2n')}
+            />
           </UnderlayRow>
           <UnderlayRow
             priority={6}
@@ -1078,11 +1196,12 @@ export function NetworkSettings() {
             title="FRP 映射"
             description="通过 frps 映射端口；支持 Token、TLS、KCP/QUIC 与健康检查"
             enabled={u.frp.enabled}
-            onToggle={(v) => setUnderlay('frp', { enabled: v })}
-            status={
-              u.frp.enabled ? (u.frp.server ? '等待 frpc' : '未配置') : '已停用'
-            }
-            tone={u.frp.enabled ? 'warn' : 'neutral'}
+            onToggle={(v) => {
+              setUnderlay('frp', { enabled: v });
+              if (v) window.setTimeout(() => void runDiag('frp'), 700);
+            }}
+            status={u.frp.enabled && !u.frp.server ? '未配置' : diagStatus('frp', u.frp.enabled)}
+            tone={diagTone('frp', u.frp.enabled)}
             expandable
             expanded={!!open.frp}
             onExpand={() => toggleExpand('frp')}
@@ -1357,8 +1476,8 @@ export function NetworkSettings() {
               <div className="flex items-start gap-2">
                 <div className="min-w-0 flex-1">
                   <SettingsNote icon={<Info size={10.5} />}>
-                    frpc 以独立 sidecar 运行，以上参数会写入 frpc.toml（Token、TLS、KCP/QUIC、健康检查与日志），
-                    不修改 FRP 源码；未安装 frpc 时本项保持待命。
+                    以上参数会写入 frpc.toml。MeshDesk 不会自动启动 frpc；请用“诊断连接”检查 frps 可达性、
+                    frpc 进程与本机监听端口。
                   </SettingsNote>
                 </div>
                 <Button
@@ -1371,6 +1490,11 @@ export function NetworkSettings() {
                   复制 frpc.toml
                 </Button>
               </div>
+              <UnderlayDiagnostics
+                kind="frp"
+                state={diag.frp}
+                onRun={() => void runDiag('frp')}
+              />
             </div>
           </UnderlayRow>
           <UnderlayRow
@@ -1379,9 +1503,12 @@ export function NetworkSettings() {
             title="信令与中继"
             description="打洞协调；失败时走中继（限速 20 Mbps）"
             enabled={u.server.enabled}
-            onToggle={(v) => setUnderlay('server', { enabled: v })}
-            status={u.server.enabled ? (u.server.url ? '已配置' : '未配置') : '已停用'}
-            tone={u.server.enabled ? (u.server.url ? 'ok' : 'warn') : 'neutral'}
+            onToggle={(v) => {
+              setUnderlay('server', { enabled: v });
+              if (v) window.setTimeout(() => void runDiag('server'), 700);
+            }}
+            status={u.server.enabled && !u.server.url ? '未配置' : diagStatus('server', u.server.enabled)}
+            tone={diagTone('server', u.server.enabled)}
             expandable
             expanded={!!open.server}
             onExpand={() => toggleExpand('server')}
@@ -1405,23 +1532,11 @@ export function NetworkSettings() {
                 />
               </Field>
               <div className="flex items-end">
-                <Button
-                  size="sm"
-                  variant="secondary"
-                  loading={testing}
-                  onClick={() => {
-                    setTesting(true);
-                    window.setTimeout(() => {
-                      setTesting(false);
-                      pushToast(
-                        u.server.url ? 'ok' : 'warn',
-                        u.server.url ? '服务器可达 · 已注册设备' : '尚未填写服务器地址',
-                      );
-                    }, 900);
-                  }}
-                >
-                  测试连接
-                </Button>
+                <UnderlayDiagnostics
+                  kind="server"
+                  state={diag.server}
+                  onRun={() => void runDiag('server')}
+                />
               </div>
             </div>
             <SettingsNote icon={<Zap size={10.5} />}>
