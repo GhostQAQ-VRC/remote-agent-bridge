@@ -297,6 +297,7 @@ pub struct Settings {
     pub codec: String,
     pub fps_mode: String,
     pub max_fps: u32,
+    pub ssh_quick_commands: Vec<String>,
     pub reduce_motion: bool,
     // MCP / AI access
     pub mcp_enabled: bool,
@@ -330,6 +331,13 @@ impl Default for Settings {
             codec: "auto".into(),
             fps_mode: "fixed".into(),
             max_fps: 60,
+            ssh_quick_commands: vec![
+                "ls -la".into(),
+                "pwd".into(),
+                "df -h".into(),
+                "uname -a".into(),
+                "top".into(),
+            ],
             reduce_motion: false,
             mcp_enabled: false,
             mcp_port: 21119,

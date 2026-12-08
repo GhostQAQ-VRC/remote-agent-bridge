@@ -3,6 +3,7 @@ use crate::dto::*;
 use crate::host::HostHandle;
 use crate::mcp_server::McpHandle;
 use crate::media::{MediaHub, VideoInfo};
+use crate::ssh::SshManager;
 use md_core::device_code;
 use md_core::identity::Identity;
 use md_core::settings::{
@@ -36,6 +37,7 @@ pub struct RuntimeInner {
     pub mcp: Mutex<Option<McpHandle>>,
     pub mcp_audit: Mutex<Vec<McpAuditDto>>,
     pub mcp_error: Mutex<Option<String>>,
+    pub ssh: SshManager,
     pub last_peers: Mutex<String>,
     pub media: MediaHub,
 }
@@ -100,6 +102,7 @@ impl Runtime {
                 mcp: Mutex::new(None),
                 mcp_audit: Mutex::new(Vec::new()),
                 mcp_error: Mutex::new(None),
+                ssh: SshManager::default(),
                 last_peers: Mutex::new("[]".into()),
                 media,
             }),
@@ -140,6 +143,12 @@ impl Runtime {
         let snapshot = self.snapshot();
         if let Err(err) = self.inner.app.emit("md://state", snapshot) {
             tracing::warn!(%err, "emit state failed");
+        }
+    }
+
+    pub fn emit_ssh(&self, event: SshEventDto) {
+        if let Err(err) = self.inner.app.emit("md://ssh", event) {
+            tracing::warn!(%err, "emit ssh event failed");
         }
     }
 

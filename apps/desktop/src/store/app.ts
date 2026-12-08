@@ -2,7 +2,7 @@ import { create } from 'zustand';
 import { bridge } from '../lib/bridge';
 import type { AppEvent, AppSnapshot, Settings, UpdateInfo } from '../lib/types';
 
-export type Page = 'home' | 'devices' | 'history' | 'ai' | 'settings';
+export type Page = 'home' | 'devices' | 'history' | 'ssh' | 'ai' | 'settings';
 export type SettingsSection = 'appearance' | 'streaming' | 'security' | 'network' | 'about';
 
 export interface ToastItem {
@@ -58,7 +58,7 @@ function deepMerge<T>(base: T, patch: unknown): T {
 
 const initialPage = (() => {
   const p = new URLSearchParams(window.location.search).get('page');
-  return p === 'devices' || p === 'history' || p === 'ai' || p === 'settings' ? (p as Page) : 'home';
+  return p === 'devices' || p === 'history' || p === 'ssh' || p === 'ai' || p === 'settings' ? (p as Page) : 'home';
 })();
 
 const initialSection = (() => {

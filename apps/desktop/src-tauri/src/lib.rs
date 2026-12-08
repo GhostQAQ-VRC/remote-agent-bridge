@@ -5,6 +5,7 @@ mod host;
 mod mcp_server;
 mod media;
 mod runtime;
+mod ssh;
 mod update;
 
 use md_core::identity::Identity;
@@ -69,6 +70,9 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             commands::get_state,
             commands::get_codec_caps,
+            commands::ssh_connect,
+            commands::ssh_write,
+            commands::ssh_disconnect,
             update::check_update,
             update::open_release,
             commands::set_settings,

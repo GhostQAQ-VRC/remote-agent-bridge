@@ -11,6 +11,41 @@ pub fn get_state(runtime: State<'_, Runtime>) -> SnapshotDto {
     runtime.snapshot()
 }
 
+#[tauri::command(rename_all = "camelCase")]
+pub async fn ssh_connect(
+    runtime: State<'_, Runtime>,
+    host: String,
+    port: u16,
+    username: String,
+    password: String,
+    cols: u32,
+    rows: u32,
+) -> Result<String, String> {
+    let runtime = (*runtime).clone();
+    crate::ssh::open(
+        runtime,
+        crate::ssh::SshParams {
+            host,
+            port,
+            username,
+            password,
+            cols,
+            rows,
+        },
+    )
+    .await
+}
+
+#[tauri::command(rename_all = "camelCase")]
+pub fn ssh_write(runtime: State<'_, Runtime>, id: String, data: String) -> Result<(), String> {
+    crate::ssh::write(&runtime, &id, data)
+}
+
+#[tauri::command(rename_all = "camelCase")]
+pub fn ssh_disconnect(runtime: State<'_, Runtime>, id: String) {
+    crate::ssh::disconnect(&runtime, &id);
+}
+
 #[tauri::command]
 pub fn get_codec_caps() -> CodecCapsDto {
     let local_refresh_hz = md_capture::list_displays()

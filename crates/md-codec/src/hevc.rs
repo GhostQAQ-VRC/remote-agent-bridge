@@ -97,6 +97,18 @@ mod win {
                 .SetUINT32(&MF_MT_AVG_BITRATE, bitrate.max(300_000))
                 .map_err(mf_err)?;
             out_type
+                .SetUINT32(&MF_MT_VIDEO_PRIMARIES, MFVideoPrimaries_BT709.0 as u32)
+                .map_err(mf_err)?;
+            out_type
+                .SetUINT32(&MF_MT_TRANSFER_FUNCTION, MFVideoTransFunc_709.0 as u32)
+                .map_err(mf_err)?;
+            out_type
+                .SetUINT32(&MF_MT_YUV_MATRIX, MFVideoTransferMatrix_BT709.0 as u32)
+                .map_err(mf_err)?;
+            out_type
+                .SetUINT32(&MF_MT_VIDEO_NOMINAL_RANGE, MFNominalRange_16_235.0 as u32)
+                .map_err(mf_err)?;
+            out_type
                 .SetUINT32(&MF_MT_INTERLACE_MODE, MFVideoInterlace_Progressive.0 as u32)
                 .map_err(mf_err)?;
             out_type
@@ -132,6 +144,9 @@ mod win {
                 .map_err(mf_err)?;
             in_type
                 .SetUINT64(&MF_MT_PIXEL_ASPECT_RATIO, (1u64 << 32) | 1)
+                .map_err(mf_err)?;
+            in_type
+                .SetUINT32(&MF_MT_VIDEO_NOMINAL_RANGE, MFNominalRange_16_235.0 as u32)
                 .map_err(mf_err)?;
             Ok(in_type)
         }
@@ -211,8 +226,7 @@ mod win {
             if (self.width as usize) != w || (self.height as usize) != h {
                 self.reconfigure(w as u32, h as u32)?;
             }
-            let i420 = crate::bgra_to_i420(bgra, stride, width as usize, height as usize);
-            let nv12 = i420_to_nv12(&i420, w, h);
+            let nv12 = bgra_to_nv12_bt709(bgra, stride, width as usize, height as usize);
 
             unsafe {
                 let sample = MFCreateSample().map_err(mf_err)?;
@@ -317,16 +331,46 @@ mod win {
         CodecError::Encoder(err.to_string())
     }
 
-    fn i420_to_nv12(i420: &[u8], w: usize, h: usize) -> Vec<u8> {
+    /// BGRA -> NV12 using BT.709 limited range, matching the HEVC VUI we signal.
+    fn bgra_to_nv12_bt709(bgra: &[u8], stride: usize, width: usize, height: usize) -> Vec<u8> {
+        let w = width & !1;
+        let h = height & !1;
         let y_size = w * h;
-        let uv_size = y_size / 4;
-        let mut out = vec![0u8; y_size + uv_size * 2];
-        out[..y_size].copy_from_slice(&i420[..y_size]);
-        let u = &i420[y_size..y_size + uv_size];
-        let v = &i420[y_size + uv_size..y_size + uv_size * 2];
-        for i in 0..uv_size {
-            out[y_size + i * 2] = u[i];
-            out[y_size + i * 2 + 1] = v[i];
+        let uv_w = w / 2;
+        let uv_h = h / 2;
+        let mut out = vec![0u8; y_size + uv_w * uv_h * 2];
+        for row in 0..h {
+            let src = &bgra[row * stride..row * stride + w * 4];
+            for x in 0..w {
+                let b = src[x * 4] as i32;
+                let g = src[x * 4 + 1] as i32;
+                let r = src[x * 4 + 2] as i32;
+                let y = ((47 * r + 157 * g + 16 * b + 128) >> 8) + 16;
+                out[row * w + x] = y.clamp(16, 235) as u8;
+            }
+        }
+        for row in 0..uv_h {
+            let row0 = &bgra[(row * 2) * stride..];
+            let row1 = &bgra[(row * 2 + 1) * stride..];
+            for x in 0..uv_w {
+                let x0 = x * 2 * 4;
+                let mut sum_b = 0;
+                let mut sum_g = 0;
+                let mut sum_r = 0;
+                for (src, off) in [(row0, x0), (row0, x0 + 4), (row1, x0), (row1, x0 + 4)] {
+                    sum_b += src[off] as i32;
+                    sum_g += src[off + 1] as i32;
+                    sum_r += src[off + 2] as i32;
+                }
+                let b = sum_b / 4;
+                let g = sum_g / 4;
+                let r = sum_r / 4;
+                let u = ((-26 * r - 87 * g + 112 * b + 128) >> 8) + 128;
+                let v = ((112 * r - 102 * g - 10 * b + 128) >> 8) + 128;
+                let index = y_size + (row * uv_w + x) * 2;
+                out[index] = u.clamp(16, 240) as u8;
+                out[index + 1] = v.clamp(16, 240) as u8;
+            }
         }
         out
     }

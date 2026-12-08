@@ -9,6 +9,8 @@ import type {
   PointerBatch,
   SessionState,
   Settings,
+  SshConnectOptions,
+  SshEvent,
   UpdateInfo,
 } from './types';
 import { mockBridge } from './mock';
@@ -48,6 +50,10 @@ export interface Bridge {
   getCodecCaps(): Promise<CodecCaps>;
   checkUpdate(): Promise<UpdateInfo>;
   openRelease(url: string): Promise<void>;
+  sshConnect(opts: SshConnectOptions): Promise<string>;
+  sshWrite(id: string, data: string): Promise<void>;
+  sshDisconnect(id: string): Promise<void>;
+  onSsh(cb: (e: SshEvent) => void): () => void;
   addTrusted(code: string, name: string, platform: string): Promise<void>;
   removeTrusted(code: string): Promise<void>;
   shareInfo(): Promise<{ code: string; lan: string[]; port: number }>;
@@ -179,6 +185,21 @@ class TauriBridge implements Bridge {
   }
   openRelease(url: string): Promise<void> {
     return invoke('open_release', { url });
+  }
+  sshConnect(opts: SshConnectOptions): Promise<string> {
+    return invoke('ssh_connect', { ...opts });
+  }
+  sshWrite(id: string, data: string): Promise<void> {
+    return invoke('ssh_write', { id, data });
+  }
+  sshDisconnect(id: string): Promise<void> {
+    return invoke('ssh_disconnect', { id });
+  }
+  onSsh(cb: (e: SshEvent) => void): () => void {
+    const unlisten = listen<SshEvent>('md://ssh', (event) => cb(event.payload));
+    return () => {
+      void unlisten.then((fn) => fn());
+    };
   }
   addTrusted(code: string, name: string, platform: string): Promise<void> {
     return invoke('add_trusted', { code, name, platform });

@@ -191,6 +191,7 @@ export interface Settings {
   codec: 'auto' | 'h264' | 'h265';
   fpsMode: 'fixed' | 'match';
   maxFps: number;
+  sshQuickCommands: string[];
   reduceMotion: boolean;
   mcpEnabled: boolean;
   mcpPort: number;
@@ -258,6 +259,22 @@ export interface AppIdentity {
   fingerprint: string;
   platform: Platform;
   publicKey: string;
+}
+
+export interface SshEvent {
+  id: string;
+  kind: 'opened' | 'data' | 'closed' | 'error';
+  data?: string;
+  message?: string;
+}
+
+export interface SshConnectOptions {
+  host: string;
+  port: number;
+  username: string;
+  password: string;
+  cols: number;
+  rows: number;
 }
 
 export interface UpdateAsset {

@@ -9,6 +9,7 @@ import {
   Settings2,
   Sparkles,
   Sun,
+  TerminalSquare,
 } from 'lucide-react';
 import { useApp } from '../store/app';
 import { bridge } from '../lib/bridge';
@@ -20,6 +21,7 @@ const navItems: Array<{ key: Page; label: string; icon: React.ReactNode }> = [
   { key: 'home', label: '概览', icon: <House size={16.5} strokeWidth={1.75} /> },
   { key: 'devices', label: '设备', icon: <MonitorSmartphone size={16.5} strokeWidth={1.75} /> },
   { key: 'history', label: '记录', icon: <HistoryIcon size={16.5} strokeWidth={1.75} /> },
+  { key: 'ssh', label: 'SSH', icon: <TerminalSquare size={16.5} strokeWidth={1.75} /> },
   { key: 'ai', label: 'AI 接入', icon: <Sparkles size={16.5} strokeWidth={1.75} /> },
   { key: 'settings', label: '设置', icon: <Settings2 size={16.5} strokeWidth={1.75} /> },
 ];

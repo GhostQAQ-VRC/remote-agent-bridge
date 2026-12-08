@@ -98,6 +98,7 @@ function Sparkline({ values, color }: { values: number[]; color: string }) {
 
 export function SessionView({ session }: { session: SessionState }) {
   const pushToast = useApp((s) => s.pushToast);
+  const identity = useApp((s) => s.snapshot?.identity);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const stageRef = useRef<HTMLDivElement>(null);
   const [statsOpen, setStatsOpen] = useState(false);
@@ -108,6 +109,14 @@ export function SessionView({ session }: { session: SessionState }) {
   const [fpsHistory, setFpsHistory] = useState<number[]>([]);
   const [mockPointer, setMockPointer] = useState<{ x: number; y: number }>();
   const [revealRoute, setRevealRoute] = useState(false);
+  const loopback =
+    /^(127\.0\.0\.1|localhost|\[::1\]|::1)/.test(session.route?.addr ?? '') ||
+    (!!identity && session.peer.code === identity.code);
+  const [mouseMode, setMouseMode] = useState<'absolute' | 'relative'>(
+    loopback ? 'relative' : 'absolute',
+  );
+  const [mouseLocked, setMouseLocked] = useState(false);
+  const virtualPointer = useRef({ x: 0, y: 0 });
 
   const connected = session.phase === 'connected';
   const controlAllowed = session.controlAllowed !== false;
@@ -120,6 +129,24 @@ export function SessionView({ session }: { session: SessionState }) {
     const t = window.setInterval(() => setNow(Date.now()), 1000);
     return () => window.clearInterval(t);
   }, []);
+
+  useEffect(() => {
+    setMouseMode(loopback ? 'relative' : 'absolute');
+  }, [loopback]);
+
+  useEffect(() => {
+    const onChange = () => setMouseLocked(document.pointerLockElement === stageRef.current);
+    const onError = () => {
+      setMouseMode('absolute');
+      pushToast('warn', '浏览器拒绝了鼠标锁定，已切回绝对模式');
+    };
+    document.addEventListener('pointerlockchange', onChange);
+    document.addEventListener('pointerlockerror', onError);
+    return () => {
+      document.removeEventListener('pointerlockchange', onChange);
+      document.removeEventListener('pointerlockerror', onError);
+    };
+  }, [pushToast]);
 
   useEffect(() => {
     if (session.stats?.fps != null) {
@@ -182,6 +209,31 @@ export function SessionView({ session }: { session: SessionState }) {
 
   const onPointerMove = (e: React.PointerEvent) => {
     if (!connected || session.viewOnly) return;
+    if (mouseMode === 'relative') {
+      if (!mouseLocked) {
+        // Do not inject absolute motion before the pointer is locked. On a
+        // loopback session that would move the same physical cursor and
+        // immediately push it out of the window.
+        return;
+      }
+      const canvas = canvasRef.current;
+      if (!canvas) return;
+      const rect = canvas.getBoundingClientRect();
+      if (!rect.width || !rect.height) return;
+      virtualPointer.current.x = Math.max(
+        0,
+        Math.min(canvas.width, virtualPointer.current.x + e.movementX * (canvas.width / rect.width)),
+      );
+      virtualPointer.current.y = Math.max(
+        0,
+        Math.min(canvas.height, virtualPointer.current.y + e.movementY * (canvas.height / rect.height)),
+      );
+      const x = Math.round(virtualPointer.current.x);
+      const y = Math.round(virtualPointer.current.y);
+      if (!isDesktop) setMockPointer({ x, y });
+      queue(x, y, e.buttons);
+      return;
+    }
     const r = rectToRemote(e);
     if (!r) return;
     if (!isDesktop) setMockPointer({ x: r.x, y: r.y });
@@ -204,16 +256,43 @@ export function SessionView({ session }: { session: SessionState }) {
     }
     const r = rectToRemote(e);
     if (!r) return;
-    (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
     pending.current = null;
     if (rafId.current) cancelAnimationFrame(rafId.current);
     rafId.current = 0;
+    if (mouseMode === 'relative') {
+      virtualPointer.current = { x: r.x, y: r.y };
+      if (!mouseLocked) {
+        const stage = stageRef.current;
+        if (stage && typeof stage.requestPointerLock === 'function') {
+          try {
+            void stage.requestPointerLock();
+          } catch {
+            pushToast('warn', '鼠标锁定失败，已切回绝对模式');
+            setMouseMode('absolute');
+          }
+        }
+      }
+      if (!isDesktop) setMockPointer({ x: r.x, y: r.y });
+      bridge.sendPointer({ x: r.x, y: r.y, buttons: e.buttons, wheel: 0, displayId: session.displayId });
+      return;
+    }
+    try {
+      (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+    } catch {
+      /* pointer capture is best-effort */
+    }
     if (!isDesktop) setMockPointer({ x: r.x, y: r.y });
     bridge.sendPointer({ x: r.x, y: r.y, buttons: e.buttons, wheel: 0, displayId: session.displayId });
   };
 
   const onPointerUp = (e: React.PointerEvent) => {
     if (!connected || session.viewOnly) return;
+    if (mouseMode === 'relative') {
+      const x = Math.round(virtualPointer.current.x);
+      const y = Math.round(virtualPointer.current.y);
+      bridge.sendPointer({ x, y, buttons: 0, wheel: 0, displayId: session.displayId });
+      return;
+    }
     const r = rectToRemote(e);
     if (!r) return;
     if (!isDesktop) setMockPointer({ x: r.x, y: r.y });
@@ -224,6 +303,15 @@ export function SessionView({ session }: { session: SessionState }) {
     if (!connected || session.viewOnly) return;
     const r = rectToRemote(e);
     if (!r) return;
+    if (mouseMode === 'relative') {
+      queue(
+        Math.round(virtualPointer.current.x),
+        Math.round(virtualPointer.current.y),
+        e.buttons,
+        e.deltaY > 0 ? -120 : 120,
+      );
+      return;
+    }
     queue(r.x, r.y, e.buttons, e.deltaY > 0 ? -120 : 120);
   };
 
@@ -455,6 +543,15 @@ export function SessionView({ session }: { session: SessionState }) {
         </div>
       )}
 
+      {!session.viewOnly && mouseMode === 'relative' && (
+        <div className="pointer-events-none absolute inset-x-0 top-[78px] z-20 flex justify-center px-4">
+          <div className="dark-chrome flex items-center gap-2 rounded-full px-3 py-1.5 text-[10.5px] text-white/65">
+            <MousePointer2 size={11} className="text-white/45" />
+            {mouseLocked ? '鼠标已锁定 · 按 Esc 释放' : '本机/相对鼠标：点击画面锁定指针'}
+          </div>
+        </div>
+      )}
+
       {/* bottom toolbar */}
       <div className="pointer-events-none absolute inset-x-0 bottom-0 z-30 flex justify-center p-5">
         <div className="dark-chrome pointer-events-auto flex items-center gap-0.5 rounded-[16px] p-1.5">
@@ -492,6 +589,24 @@ export function SessionView({ session }: { session: SessionState }) {
             {session.viewOnly ? <Eye size={15} /> : <MousePointer2 size={15} />}
             <span>{session.viewOnly ? '仅查看' : '控制中'}</span>
           </button>
+          <ToolButton
+            label={
+              mouseMode === 'relative'
+                ? mouseLocked ? '鼠标模式：相对（已锁定）' : '鼠标模式：相对（点击锁定）'
+                : '鼠标模式：绝对（点击切换相对）'
+            }
+            icon={<MousePointer2 size={16} />}
+            active={mouseMode === 'relative'}
+            onClick={() => {
+              if (mouseLocked) document.exitPointerLock();
+              const next = mouseMode === 'relative' ? 'absolute' : 'relative';
+              setMouseMode(next);
+              pushToast(
+                'info',
+                next === 'relative' ? '已切换相对鼠标，点击画面锁定指针' : '已切换绝对鼠标',
+              );
+            }}
+          />
           <Menu
             align="start"
             width={230}

@@ -10,6 +10,7 @@ import { Devices } from './pages/Devices';
 import { History } from './pages/History';
 import { Settings } from './pages/Settings';
 import { AI } from './pages/AI';
+import { Ssh } from './pages/Ssh';
 import { Onboarding } from './pages/Onboarding';
 import { ConnectOverlay } from './session/ConnectOverlay';
 import { SessionView } from './session/SessionView';
@@ -98,6 +99,7 @@ export function App() {
             {page === 'home' && <Home />}
             {page === 'devices' && <Devices />}
             {page === 'history' && <History />}
+            {page === 'ssh' && <Ssh />}
             {page === 'ai' && <AI />}
             {page === 'settings' && <Settings />}
           </div>

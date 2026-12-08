@@ -1,4 +1,4 @@
-# Verification Report — MeshDesk 0.2.0
+# Verification Report — MeshDesk 0.3.0
 
 Date: 2026-12-08
 Host: Windows 11 26200 (x64), 1920×1080 · WebView2 158.0.4370.61
@@ -10,7 +10,7 @@ Toolchains: rustc 1.100.1, Node 24.21.0, MSVC 14.44, Windows SDK 10.0.26100
 |---|---|
 | `cargo fmt --all -- --check` | pass |
 | `cargo clippy --workspace --all-targets -- -D warnings` | pass (0 warnings) |
-| `cargo test --workspace` | **23 passed**, 0 failed |
+| `cargo test --workspace` | **25 passed**, 0 failed |
 | `npm run build` (frontend) | pass, 458 kB JS / 78 kB CSS |
 | Release build (`tauri build --no-bundle`) | see §8 |
 
@@ -217,11 +217,24 @@ Known visual notes:
   no black frames.
 - The control panel and host log report the negotiated codec and FPS. With `fpsMode=match` the
   host log recorded `fps=144 codec="h265"` for a 144 Hz host/local panel; actual rendering was
-  ~40 fps under the software/system encoder. The monitor reports 144 Hz (`refreshHz=144`) and
+  ~58 fps under the software/system encoder. The monitor reports 144 Hz (`refreshHz=144`) and
   the match calculation is unit-tested:
   `match(60, 144, 144)=144`, `match(60, 300, 144)=144`, `match(60, 144, 60)=60`,
   `fixed(60)=60`.
 - H.264 remains the automatic/fallback path; selecting H.265 without an encoder returns H.264.
+
+### Color, mouse and SSH
+
+- Synthetic BGRA color bars (gray 128, red 200/40/40, dark 20) were encoded and decoded through
+  WebCodecs. H.264 and H.265 now both return `[128,128,128]`, `[200,41,41]`, `[20,20,20]`,
+  confirming the BT.709 limited-range conversion/VUI match (the previous H.264 path returned
+  `[214,56,40]` for red).
+- Loopback session: entering the frame no longer injects absolute pointer motion; clicking
+  acquires Pointer Lock (`document.pointerLockElement` true), the hint changes to
+  `鼠标已锁定 · 按 Esc 释放`, and the remote cursor no longer ejects the local pointer.
+- SSH: connected to `test.rebex.net:22` as `demo` (public demo server), PTY prompt rendered in
+  xterm (`demo@test:/$`), `pwd` returned `/`, and quick-command chips were visible in the dark
+  terminal after fixing the form-control color cascade.
 
 ### Themes and AI page
 
@@ -253,7 +266,7 @@ tokens wrap inside the code block).
 
 ## 8. Release build
 
-`tauri build --no-bundle` completes and produces `target/release/meshdesk.exe` (17.3 MB) with
+`tauri build --no-bundle` completes and produces `target/release/meshdesk.exe` (18.7 MB) with
 embedded frontend assets (final build log: `Finished release profile in 1m 06s`). The release
 binary was smoke-tested with CDP over the embedded `http://tauri.localhost/` page: the app
 shell loaded, the host auto-started on 21118, the controller reconnected, the host approved

@@ -9,6 +9,7 @@ import type {
   RecentEntry,
   SessionState,
   Settings,
+  SshEvent,
   TrustedDevice,
   UpdateInfo,
 } from './types';
@@ -33,6 +34,7 @@ const defaultSettings: Settings = {
   codec: 'auto',
   fpsMode: 'fixed',
   maxFps: 60,
+  sshQuickCommands: ['ls -la', 'pwd', 'df -h', 'uname -a', 'top'],
   reduceMotion: false,
   mcpEnabled: false,
   mcpPort: 21119,
@@ -313,7 +315,7 @@ function baseSnapshot(): AppSnapshot {
       error: null,
       workspace: defaultSettings.mcpWorkspace,
     },
-    version: '0.2.0 (dev)',
+    version: '0.3.0 (dev)',
     firstRun: false,
   };
 }
@@ -713,8 +715,8 @@ class MockBridge {
   }
   async checkUpdate(): Promise<UpdateInfo> {
     return {
-      current: '0.2.0',
-      latest: '0.2.0',
+      current: '0.3.0',
+      latest: '0.3.0',
       available: false,
       url: 'https://github.com/GhostQAQ-VRC/remote-agent-bridge/releases',
       notes: '',
@@ -723,6 +725,26 @@ class MockBridge {
     };
   }
   async openRelease(): Promise<void> {}
+  private sshListeners = new Set<(e: SshEvent) => void>();
+  async sshConnect(): Promise<string> {
+    const id = 'mock-ssh';
+    window.setTimeout(() => {
+      this.sshListeners.forEach((cb) =>
+        cb({ id, kind: 'data', data: 'Welcome to MeshDesk SSH\r\n$ ' }),
+      );
+    }, 200);
+    return id;
+  }
+  async sshWrite(id: string, data: string): Promise<void> {
+    this.sshListeners.forEach((cb) => cb({ id, kind: 'data', data }));
+  }
+  async sshDisconnect(id: string): Promise<void> {
+    this.sshListeners.forEach((cb) => cb({ id, kind: 'closed' }));
+  }
+  onSsh(cb: (e: SshEvent) => void): () => void {
+    this.sshListeners.add(cb);
+    return () => this.sshListeners.delete(cb);
+  }
 
   async addTrusted(code: string, name: string, platform: string): Promise<void> {
     if (!this.snapshot.trusted.find((t) => t.code === code)) {

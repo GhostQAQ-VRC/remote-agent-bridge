@@ -2,6 +2,25 @@
 
 All notable changes to MeshDesk. This project is pre-1.0; interfaces may change.
 
+## [0.3.0] — 2026-12-08
+
+### Added
+
+- SSH terminal client with password authentication, interactive PTY shell, ANSI rendering,
+  command history, Ctrl+C/Ctrl+D and a separate command input below the output.
+- Configurable quick-command chips above the input, persisted per device with defaults.
+- H.265/H.264 color correction: BT.709 limited-range NV12/I420 conversion and matching HEVC
+  VUI signalling, verified against synthetic color bars (exact RGB round-trip).
+- Relative/locked mouse mode, selected automatically for loopback sessions so the injected
+  cursor no longer kicks the same-machine pointer out of the frame. Click to lock, Esc to release;
+  the toolbar can switch between absolute and relative modes.
+
+### Fixed
+
+- H.264/H.265 saturation/black-crush on Intel desktops caused by a BT.601 ↔ BT.709 mismatch.
+- Mouse entering a loopback control surface and being ejected by its own injected movement.
+- Quick-command labels inherited the light-theme ink color inside the dark terminal.
+
 ## [0.2.0] — 2026-12-08
 
 ### Added
@@ -54,7 +73,7 @@ All notable changes to MeshDesk. This project is pre-1.0; interfaces may change.
   remote-AI consent, in-memory audit feed, and an AI page with client setup snippets.
 - Optional signaling server (`md-server`) with health, version and register/lookup WebSocket.
 - Headless `md-cli` with host, connect, selfcheck and capture/encode probe commands.
-- 23 unit/integration tests, clippy-clean workspace, Playwright visual QA, two-instance
+- 25 unit/integration tests, clippy-clean workspace, Playwright visual QA, two-instance
   end-to-end verification, and a controller→host MCP relay test.
 
 ### Fixed / refined

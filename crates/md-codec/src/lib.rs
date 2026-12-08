@@ -30,7 +30,7 @@ pub struct EncodedFrame {
 }
 
 /// Convert BGRA (top-down, stride bytes per row) into I420 planes.
-/// Chroma uses simple 2x2 box averaging; luminance is BT.601 limited range.
+/// Chroma uses simple 2x2 box averaging; luminance is BT.709 limited range.
 pub fn bgra_to_i420(bgra: &[u8], stride: usize, width: usize, height: usize) -> Vec<u8> {
     let w = width & !1;
     let h = height & !1;
@@ -51,7 +51,7 @@ pub fn bgra_to_i420(bgra: &[u8], stride: usize, width: usize, height: usize) -> 
                 let b = src[x * 4] as i32;
                 let g = src[x * 4 + 1] as i32;
                 let r = src[x * 4 + 2] as i32;
-                let y = ((66 * r + 129 * g + 25 * b + 128) >> 8) + 16;
+                let y = ((47 * r + 157 * g + 16 * b + 128) >> 8) + 16;
                 *pixel = y.clamp(0, 255) as u8;
             }
         });
@@ -80,7 +80,7 @@ pub fn bgra_to_i420(bgra: &[u8], stride: usize, width: usize, height: usize) -> 
                 let b = sum_b / 4;
                 let g = sum_g / 4;
                 let r = sum_r / 4;
-                let u = ((-38 * r - 74 * g + 112 * b + 128) >> 8) + 128;
+                let u = ((-26 * r - 87 * g + 112 * b + 128) >> 8) + 128;
                 *pixel = u.clamp(0, 255) as u8;
             }
         });
@@ -109,7 +109,7 @@ pub fn bgra_to_i420(bgra: &[u8], stride: usize, width: usize, height: usize) -> 
                 let b = sum_b / 4;
                 let g = sum_g / 4;
                 let r = sum_r / 4;
-                let v = ((112 * r - 94 * g - 18 * b + 128) >> 8) + 128;
+                let v = ((112 * r - 102 * g - 10 * b + 128) >> 8) + 128;
                 *pixel = v.clamp(0, 255) as u8;
             }
         });
@@ -205,6 +205,21 @@ impl H264Encoder {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn bt709_limited_gray_conversion() {
+        let mut bgra = vec![0u8; 16 * 16 * 4];
+        for pixel in bgra.as_chunks_mut::<4>().0 {
+            pixel[0] = 128;
+            pixel[1] = 128;
+            pixel[2] = 128;
+            pixel[3] = 255;
+        }
+        let i420 = bgra_to_i420(&bgra, 64, 16, 16);
+        assert_eq!(i420[0], 126);
+        assert_eq!(i420[16 * 16], 128);
+        assert_eq!(i420[16 * 16 + 64], 128);
+    }
 
     #[test]
     fn hevc_encoder_emits_parameter_sets() {

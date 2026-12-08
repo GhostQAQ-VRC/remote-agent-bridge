@@ -16,7 +16,8 @@
 | ![概览](docs/screenshots/home-light.png) | ![首次启动](docs/screenshots/onboarding.png) |
 | ![会话](docs/screenshots/session-preview.png) | ![网络接入](docs/screenshots/settings-network.png) |
 
-更多截图：[串流编码与刷新率](docs/screenshots/settings-streaming.png) ·
+更多截图：[SSH 终端](docs/screenshots/ssh.png) ·
+[串流编码与刷新率](docs/screenshots/settings-streaming.png) ·
 [AI / MCP 接入](docs/screenshots/ai-light.png) ·
 [MCP 运行中](docs/screenshots/ai-running.png) ·
 [调用审计](docs/screenshots/ai-audit.png) ·
@@ -40,6 +41,9 @@
   MFT（硬件或系统扩展），WebCodecs 解码并自动处理 `hvcC` 参数集；不可用时回退 H.264
 - **刷新率**：默认 60 FPS，可选 30–360 FPS；跟随模式取“对方刷新率”和“本机刷新率”的较低值
   （对方 144 → 144，本机只有 144 而对方 300 → 144）
+- **SSH 终端**：密码认证、交互式 PTY、ANSI 输出、命令历史；输出在上、输入框在下，
+  上方是可自定义并持久化的常用命令
+- **鼠标模式**：绝对/相对一键切换；本机回环自动使用相对模式，点击画面锁定指针、Esc 释放
 - H.264 / H.265 → TCP → WebView2 WebCodecs 解码渲染
 - 鼠标 / 键盘注入（SendInput，绝对坐标、扩展扫描码）
 - 端到端加密握手：X25519 + Ed25519 签名 + XSalsa20-Poly1305 帧加密，SAS 6 位安全码
@@ -149,6 +153,12 @@ cargo build --release -p md-mcp
 工具默认操作本机；建立远程会话并在目标主机允许“接受远端 AI 调用”后，Agent 可传
 `"target": "remote"` 操作目标电脑。完整工具表、权限模型与安全边界见
 [`docs/MCP.md`](docs/MCP.md)。
+
+### SSH 终端
+
+侧栏 **SSH** 页面直接连接服务器：主机、端口、用户名、密码，连接后进入 PTY 终端。
+命令在下方输入框执行；常用命令显示在输入框上方，单击填入、双击执行，右侧 `+` 可增删并
+保存到本机。实现与安全边界见 [`docs/SSH.md`](docs/SSH.md)。
 
 ### 更新源
 
