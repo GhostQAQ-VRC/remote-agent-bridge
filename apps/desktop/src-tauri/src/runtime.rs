@@ -3,6 +3,7 @@ use crate::dto::*;
 use crate::host::HostHandle;
 use crate::mcp_server::McpHandle;
 use crate::media::{MediaHub, VideoInfo};
+use crate::sidecar::SidecarManager;
 use crate::ssh::SshManager;
 use md_core::device_code;
 use md_core::identity::Identity;
@@ -38,6 +39,7 @@ pub struct RuntimeInner {
     pub mcp_audit: Mutex<Vec<McpAuditDto>>,
     pub mcp_error: Mutex<Option<String>>,
     pub ssh: SshManager,
+    pub sidecar: SidecarManager,
     pub last_peers: Mutex<String>,
     pub media: MediaHub,
 }
@@ -103,6 +105,7 @@ impl Runtime {
                 mcp_audit: Mutex::new(Vec::new()),
                 mcp_error: Mutex::new(None),
                 ssh: SshManager::default(),
+                sidecar: SidecarManager::default(),
                 last_peers: Mutex::new("[]".into()),
                 media,
             }),
@@ -244,6 +247,9 @@ impl Runtime {
             lan_peers,
             trusted,
             mcp: crate::mcp_server::runtime_state(self),
+            underlay_runtime: UnderlayRuntimeDto {
+                easytier: self.inner.sidecar.status(),
+            },
             version: env!("CARGO_PKG_VERSION").to_string(),
             first_run,
         }
@@ -384,6 +390,42 @@ impl Runtime {
         *self.inner.mcp_error.lock() = None;
         self.emit_state();
         Ok(port)
+    }
+
+    pub fn sync_easytier(&self) -> anyhow::Result<()> {
+        let settings = self.settings();
+        self.inner
+            .sidecar
+            .start(&settings.underlays.easytier, &self.inner.data_dir)
+            .map_err(|err| anyhow::anyhow!(err))?;
+        self.emit_state();
+        let runtime = self.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+            let status = runtime.inner.sidecar.status();
+            if !status.running {
+                if let Some(error) = status.error {
+                    runtime.toast("error", error);
+                }
+            }
+            runtime.emit_state();
+        });
+        Ok(())
+    }
+
+    pub fn start_easytier_elevated(&self) -> anyhow::Result<()> {
+        let settings = self.settings();
+        self.inner
+            .sidecar
+            .start_elevated(&settings.underlays.easytier, &self.inner.data_dir)
+            .map_err(|err| anyhow::anyhow!(err))?;
+        self.emit_state();
+        Ok(())
+    }
+
+    pub fn stop_easytier(&self) {
+        self.inner.sidecar.stop();
+        self.emit_state();
     }
 
     pub fn stop_mcp(&self) {
@@ -612,6 +654,7 @@ impl Runtime {
     pub fn shutdown(&self) {
         self.stop_host();
         self.stop_mcp();
+        self.stop_easytier();
         self.stop_discovery();
         if let Some(controller) = self.inner.controller.lock().take() {
             controller.cancel.cancel();

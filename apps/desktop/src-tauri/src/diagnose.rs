@@ -121,7 +121,7 @@ fn virtual_ip_present(ip: &str) -> DiagStepDto {
     }
 }
 
-fn process_present(names: &[&str]) -> DiagStepDto {
+fn process_present(names: &[&str], hint: &str) -> DiagStepDto {
     let text = hidden_command("tasklist", &["/FO", "CSV", "/NH"])
         .output()
         .ok()
@@ -140,10 +140,7 @@ fn process_present(names: &[&str]) -> DiagStepDto {
     step(
         "sidecar 进程",
         "fail",
-        format!(
-            "未检测到 {}；MeshDesk 不会自动启动 sidecar",
-            names.join(" / ")
-        ),
+        format!("未检测到 {}；{}", names.join(" / "), hint),
         None,
     )
 }
@@ -217,11 +214,10 @@ async fn diagnose_easytier(cfg: &md_core::settings::EasyTierSettings) -> Underla
             }
         }
     }
-    steps.push(process_present(&[
-        "easytier-core.exe",
-        "easytier.exe",
-        "easytier-gui.exe",
-    ]));
+    steps.push(process_present(
+        &["easytier-core.exe", "easytier.exe", "easytier-gui.exe"],
+        "内置 core 可能启动失败；查看 logs/easytier.log",
+    ));
     steps.push(virtual_ip_present(&cfg.virtual_ip));
     finish("easytier", steps)
 }
@@ -271,7 +267,10 @@ async fn diagnose_n2n(cfg: &md_core::settings::N2nSettings) -> UnderlayDiagDto {
     } else {
         steps.push(step("Supernode", "fail", "未配置 supernode", None));
     }
-    steps.push(process_present(&["edge.exe", "n2n.exe"]));
+    steps.push(process_present(
+        &["edge.exe", "n2n.exe"],
+        "N2N sidecar 需要单独安装并启动",
+    ));
     steps.push(virtual_ip_present(&cfg.virtual_ip));
     finish("n2n", steps)
 }
@@ -293,7 +292,7 @@ async fn diagnose_frp(cfg: &md_core::settings::FrpSettings) -> UnderlayDiagDto {
     } else {
         steps.push(step("FRPS TCP", "fail", "未填写 FRP 服务器地址", None));
     }
-    steps.push(process_present(&["frpc.exe"]));
+    steps.push(process_present(&["frpc.exe"], "frpc 需要单独安装并启动"));
     let started = Instant::now();
     let local = tokio::time::timeout(
         Duration::from_secs(2),

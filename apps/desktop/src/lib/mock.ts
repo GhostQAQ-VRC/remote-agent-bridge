@@ -316,7 +316,10 @@ function baseSnapshot(): AppSnapshot {
       error: null,
       workspace: defaultSettings.mcpWorkspace,
     },
-    version: '0.3.1 (dev)',
+    underlayRuntime: {
+      easytier: { running: false, error: 'EasyTier sidecar not running' },
+    },
+    version: '0.3.2 (dev)',
     firstRun: false,
   };
 }
@@ -716,8 +719,8 @@ class MockBridge {
   }
   async checkUpdate(): Promise<UpdateInfo> {
     return {
-      current: '0.3.1',
-      latest: '0.3.1',
+      current: '0.3.2',
+      latest: '0.3.2',
       available: false,
       url: 'https://github.com/GhostQAQ-VRC/remote-agent-bridge/releases',
       notes: '',
@@ -726,6 +729,7 @@ class MockBridge {
     };
   }
   async openRelease(): Promise<void> {}
+  async startEasyTierElevated(): Promise<void> {}
   async diagnoseUnderlay(kind: string): Promise<UnderlayDiag> {
     return {
       kind,

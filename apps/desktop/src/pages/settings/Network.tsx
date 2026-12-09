@@ -232,8 +232,9 @@ export function NetworkSettings() {
   const [diag, setDiag] = useState<
     Record<string, { loading: boolean; result?: UnderlayDiag; error?: string }>
   >({});
+  const [elevating, setElevating] = useState(false);
 
-  const { settings, host, lanPeers } = snapshot;
+  const { settings, host, lanPeers, underlayRuntime } = snapshot;
   const u = settings.underlays;
 
   const setUnderlay = <K extends keyof Settings['underlays']>(
@@ -261,8 +262,23 @@ export function NetworkSettings() {
     }
   };
 
+  const startElevated = async () => {
+    setElevating(true);
+    try {
+      await bridge.startEasyTierElevated();
+      pushToast('info', '已请求管理员启动 EasyTier，请在 UAC 提示中允许');
+      window.setTimeout(() => void runDiag('easytier'), 5000);
+    } catch (err) {
+      pushToast('error', String(err));
+    } finally {
+      setElevating(false);
+    }
+  };
+
   const diagStatus = (kind: string, enabled: boolean | undefined) => {
     if (!enabled) return '已停用';
+    if (kind === 'easytier' && underlayRuntime?.easytier.running) return '运行中';
+    if (kind === 'easytier' && underlayRuntime?.easytier.error) return '启动失败';
     const state = diag[kind];
     if (!state) return '待诊断';
     if (state.loading) return '诊断中';
@@ -272,6 +288,8 @@ export function NetworkSettings() {
 
   const diagTone = (kind: string, enabled: boolean | undefined): StatusTone => {
     if (!enabled) return 'neutral';
+    if (kind === 'easytier' && underlayRuntime?.easytier.running) return 'ok';
+    if (kind === 'easytier' && underlayRuntime?.easytier.error) return 'warn';
     const state = diag[kind];
     if (!state) return 'warn';
     if (state.loading) return 'warn';
@@ -1116,8 +1134,8 @@ export function NetworkSettings() {
               <div className="flex items-start gap-2">
                 <div className="min-w-0 flex-1">
                   <SettingsNote icon={<Info size={10.5} />}>
-                    以上字段与 EasyTier 高级设置对齐。MeshDesk 目前只保存配置并生成 TOML，
-                    不会自动启动 sidecar；请用下方“诊断连接”检查中继、虚拟网卡和 easytier-core 是否就绪。
+                    以上字段与 EasyTier 高级设置对齐。MeshDesk 内置 easytier-core，启用后自动写入 TOML 并启动；
+                    修改配置会自动重启。首次创建 WinTun 适配器需要管理员权限。
                   </SettingsNote>
                 </div>
                 <Button
@@ -1130,6 +1148,24 @@ export function NetworkSettings() {
                   复制 easytier.toml
                 </Button>
               </div>
+              {underlayRuntime?.easytier.error && (
+                <div className="mt-2 flex items-start gap-2">
+                  <div className="min-w-0 flex-1">
+                    <SettingsNote icon={<Zap size={10.5} />} tone="warn">
+                      {underlayRuntime.easytier.error}
+                    </SettingsNote>
+                  </div>
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    loading={elevating}
+                    onClick={() => void startElevated()}
+                    className="shrink-0"
+                  >
+                    管理员启动
+                  </Button>
+                </div>
+              )}
               <UnderlayDiagnostics
                 kind="easytier"
                 state={diag.easytier}

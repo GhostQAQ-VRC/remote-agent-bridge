@@ -47,6 +47,18 @@ pub fn ssh_disconnect(runtime: State<'_, Runtime>, id: String) {
 }
 
 #[tauri::command]
+pub async fn start_easytier_elevated(runtime: State<'_, Runtime>) -> Result<(), String> {
+    let runtime = (*runtime).clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        runtime
+            .start_easytier_elevated()
+            .map_err(|err| err.to_string())
+    })
+    .await
+    .map_err(|err| format!("task failed: {err}"))?
+}
+
+#[tauri::command]
 pub fn get_codec_caps() -> CodecCapsDto {
     let local_refresh_hz = md_capture::list_displays()
         .ok()
@@ -102,6 +114,18 @@ pub async fn set_settings(
         }
     }
     runtime.update_discovery_local();
+
+    let easytier_changed = serde_json::to_string(&old.underlays.easytier).ok()
+        != serde_json::to_string(&next.underlays.easytier).ok();
+    if easytier_changed {
+        if next.underlays.easytier.enabled {
+            if let Err(err) = runtime.sync_easytier() {
+                runtime.toast("error", format!("EasyTier 启动失败：{err}"));
+            }
+        } else {
+            runtime.stop_easytier();
+        }
+    }
 
     if next.host_enabled {
         if !runtime.password_set() {

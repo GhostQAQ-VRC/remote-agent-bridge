@@ -6,6 +6,7 @@ mod host;
 mod mcp_server;
 mod media;
 mod runtime;
+mod sidecar;
 mod ssh;
 mod update;
 
@@ -51,6 +52,12 @@ pub fn run() {
                         runtime.toast("error", format!("无法启动监听：{err}"));
                     }
                 }
+                if runtime.settings().underlays.easytier.enabled {
+                    if let Err(err) = runtime.sync_easytier() {
+                        tracing::warn!(%err, "auto-start EasyTier failed");
+                        runtime.toast("error", format!("EasyTier 启动失败：{err}"));
+                    }
+                }
                 if runtime.settings().mcp_enabled {
                     if let Err(err) = runtime.start_mcp().await {
                         tracing::warn!(%err, "auto-start MCP failed");
@@ -74,6 +81,7 @@ pub fn run() {
             commands::ssh_connect,
             commands::ssh_write,
             commands::ssh_disconnect,
+            commands::start_easytier_elevated,
             diagnose::diagnose_underlay,
             diagnose::diagnose_underlay,
             update::check_update,

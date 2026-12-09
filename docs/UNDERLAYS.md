@@ -1,7 +1,8 @@
 # 虚拟网络诊断（EasyTier / N2N / FRP / 信令）
 
-MeshDesk 保存虚拟网络配置并生成对应的 TOML，但**当前版本不会自动启动 sidecar 进程**
-（`easytier-core`、`edge`、`frpc`）。因此“已启用”只代表配置存在，不代表已经连上中继。
+MeshDesk **内置 EasyTier v2.6.4 Windows sidecar**：启用 EasyTier 后，客户端生成
+`easytier.toml`，自动启动 `easytier-core.exe`，关闭开关或退出应用时停止。N2N / FRP 仍需要
+外部二进制，未自动启动。
 
 设置 → 网络接入 → 展开 EasyTier/N2N/FRP/信令 → **诊断连接**会执行：
 
@@ -10,7 +11,7 @@ MeshDesk 保存虚拟网络配置并生成对应的 TOML，但**当前版本不�
 | 配置 | 是否启用、网络名/CIDR、密钥是否为空 |
 | 中继 TCP | 解析 peers/frps/信令地址并尝试 TCP 连接，附延迟 |
 | 中继 UDP | N2N/EasyTier UDP 地址只发送探测包；无响应不代表服务端不可用 |
-| sidecar 进程 | tasklist 中查找 `easytier-core.exe` / `easytier-gui.exe` / `edge.exe` / `frpc.exe` |
+| sidecar 进程 | 查找内置 `easytier-core.exe`、或外部 `easytier-gui.exe` / `edge.exe` / `frpc.exe` |
 | 虚拟网卡 | `ipconfig` 中是否出现按设备码派生的虚拟 IP |
 | 本机监听 | FRP 的 `localPort` 是否可以连接 |
 
@@ -24,5 +25,6 @@ MeshDesk 保存虚拟网络配置并生成对应的 TOML，但**当前版本不�
 - `easytier-gui.exe` 正在运行但虚拟 IP 不符：GUI 使用的是另一套网络/IP，需要让两端使用同一
   network name、secret 和派生 IP。
 
-要达到真正的自动连接，需要把对应 sidecar 二进制作为可选组件安装，并由客户端托管其生命
-周期；这需要额外处理各项目许可证与跨平台打包，尚未包含在 0.3.1 中。
+EasyTier 已内置。Windows 首次创建 WinTun 适配器需要管理员权限；如果界面提示
+“无法创建 TUN 适配器”，点击旁边的“管理员启动”（会弹出 UAC），或右键 MeshDesk 以管理员身份运行一次。
+N2N / FRP 的二进制托管尚未包含。

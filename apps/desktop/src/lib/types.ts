@@ -308,6 +308,17 @@ export interface UpdateInfo {
   assets: UpdateAsset[];
 }
 
+export interface SidecarStatus {
+  running: boolean;
+  pid?: number;
+  binary?: string;
+  error?: string;
+}
+
+export interface UnderlayRuntime {
+  easytier: SidecarStatus;
+}
+
 export interface CodecCaps {
   h265Encode: boolean;
   localRefreshHz: number;
@@ -371,6 +382,7 @@ export interface AppSnapshot {
   lanPeers: LanPeer[];
   trusted: TrustedDevice[];
   mcp: McpRuntime;
+  underlayRuntime: UnderlayRuntime;
   version: string;
   firstRun: boolean;
 }

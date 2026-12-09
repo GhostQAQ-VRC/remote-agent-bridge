@@ -56,6 +56,7 @@ export interface Bridge {
   sshDisconnect(id: string): Promise<void>;
   onSsh(cb: (e: SshEvent) => void): () => void;
   diagnoseUnderlay(kind: string): Promise<UnderlayDiag>;
+  startEasyTierElevated(): Promise<void>;
   addTrusted(code: string, name: string, platform: string): Promise<void>;
   removeTrusted(code: string): Promise<void>;
   shareInfo(): Promise<{ code: string; lan: string[]; port: number }>;
@@ -205,6 +206,9 @@ class TauriBridge implements Bridge {
   }
   diagnoseUnderlay(kind: string): Promise<UnderlayDiag> {
     return invoke('diagnose_underlay', { kind });
+  }
+  startEasyTierElevated(): Promise<void> {
+    return invoke('start_easytier_elevated');
   }
   addTrusted(code: string, name: string, platform: string): Promise<void> {
     return invoke('add_trusted', { code, name, platform });

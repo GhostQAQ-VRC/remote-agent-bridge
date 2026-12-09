@@ -146,6 +146,24 @@ pub struct SshEventDto {
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
+pub struct SidecarStatusDto {
+    pub running: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub pid: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub binary: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UnderlayRuntimeDto {
+    pub easytier: SidecarStatusDto,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct CodecCapsDto {
     pub h265_encode: bool,
     pub local_refresh_hz: u32,
@@ -200,6 +218,7 @@ pub struct SnapshotDto {
     pub lan_peers: Vec<LanPeer>,
     pub trusted: Vec<TrustedDevice>,
     pub mcp: McpRuntimeDto,
+    pub underlay_runtime: UnderlayRuntimeDto,
     pub version: String,
     pub first_run: bool,
 }

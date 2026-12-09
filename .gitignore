@@ -25,3 +25,7 @@
 # Screenshots containing a real desktop
 /docs/screenshots/real-*.png
 /apps/desktop/docs/screenshots
+
+# Portable sidecar copy and generated full package (sidecar source lives in sidecars/)
+/release/easytier/
+/release/*-full.zip

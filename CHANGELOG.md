@@ -2,6 +2,26 @@
 
 All notable changes to MeshDesk. This project is pre-1.0; interfaces may change.
 
+## [0.3.2] — 2026-12-08
+
+### Added
+
+- Bundled EasyTier v2.6.4 Windows sidecar (`easytier-core.exe`, CLI, WinTun/WinDivert DLLs,
+  LGPL-3.0 license/source notice) under `sidecars/easytier/`.
+- MeshDesk now writes the EasyTier TOML and starts/stops `easytier-core` automatically with the
+  EasyTier toggle; the sidecar status, PID and actionable failure message are exposed in the UI.
+- Tauri bundle resources include the EasyTier sidecar; portable builds carry an `easytier/`
+  folder next to the executable.
+- Diagnostics now reports the bundled core as the running process and still checks relay DNS/TCP,
+  virtual adapter and local listeners.
+
+### Notes
+
+- Windows requires administrator rights once to create the WinTun adapter. If TUN creation fails,
+  the UI shows an explicit message and a “管理员启动” button that re-launches the bundled core
+  through UAC.
+- N2N and FRP binaries are still external; only EasyTier is bundled in this release.
+
 ## [0.3.1] — 2026-12-08
 
 ### Added
