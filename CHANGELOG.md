@@ -2,6 +2,32 @@
 
 All notable changes to MeshDesk. This project is pre-1.0; interfaces may change.
 
+## [0.3.8] — 2026-12-09
+
+### Added
+
+- **Minimize to tray**: closing the window (title-bar X / Alt+F4) now hides MeshDesk to the
+  Windows notification area instead of exiting. The tray menu can restore or quit; the setting
+  can be turned off in Appearance.
+- **Start with Windows** (default off): an Appearance toggle registers MeshDesk in the current
+  user's Run key. Autostart launches with `--minimized`, so it begins in the tray.
+- **SSH profiles**: save host/port/username as recurring servers, restore them with one click,
+  delete them, and see the number of saved servers plus active SSH sessions in the page header
+  and sidebar. Passwords are never persisted.
+- **Bundled N2N and FRP**: `edge.exe` / `supernode.exe` (N2N v2.3, GPL-3.0 with license/source
+  notice) and `frpc.exe` / `frps.exe` (FRP v0.72.0, Apache-2.0) are included under
+  `sidecars/n2n` and `sidecars/frp`. Enabling N2N/FRP now writes config and starts/stops the
+  bundled process; runtime status is shown in the underlay rows.
+
+### Security
+
+- SSH now pins the server host key on first use (TOFU, `ssh_known_hosts.json`) and rejects a
+  changed fingerprint instead of accepting any key.
+- Sidecar logs are streamed through a redactor for `network_secret`, tokens, passwords and keys;
+  existing logs are scrubbed on the next start.
+- The Tauri CSP no longer allows `unsafe-eval`.
+- Elevated EasyTier launch now quotes PowerShell paths correctly.
+
 ## [0.3.7] — 2026-12-09
 
 ### Fixed

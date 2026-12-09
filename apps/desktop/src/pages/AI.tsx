@@ -702,6 +702,9 @@ export function AI() {
                 <LockKeyhole size={10} className="shrink-0" />
                 <span>远端调用仅在控制会话中可用，不经过任何第三方服务器。</span>
               </div>
+              <div className="mt-1 text-[9px] leading-relaxed text-ink-4">
+                远端目标需要运行 MeshDesk Windows 客户端；Linux 服务器请使用 SSH 页面，MCP 暂未提供 SSH 执行通道。
+              </div>
             </div>
           </section>
 

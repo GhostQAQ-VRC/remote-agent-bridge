@@ -102,6 +102,11 @@ export function Sidebar() {
                 {item.key === 'home' && host.listening && (
                   <StatusDot tone="ok" size={5} pulse />
                 )}
+                {item.key === 'ssh' && snapshot.sshSessions > 0 && (
+                  <span className="flex h-[16px] min-w-[16px] items-center justify-center rounded-full bg-ok-soft px-1 font-mono text-[9px] text-ok">
+                    {snapshot.sshSessions}
+                  </span>
+                )}
               </button>
             );
           })}

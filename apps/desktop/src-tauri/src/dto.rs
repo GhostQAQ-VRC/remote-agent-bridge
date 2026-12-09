@@ -161,6 +161,8 @@ pub struct SidecarStatusDto {
 #[serde(rename_all = "camelCase")]
 pub struct UnderlayRuntimeDto {
     pub easytier: SidecarStatusDto,
+    pub n2n: SidecarStatusDto,
+    pub frp: SidecarStatusDto,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -220,6 +222,7 @@ pub struct SnapshotDto {
     pub lan_peers: Vec<LanPeer>,
     pub trusted: Vec<TrustedDevice>,
     pub mcp: McpRuntimeDto,
+    pub ssh_sessions: usize,
     pub underlay_runtime: UnderlayRuntimeDto,
     pub version: String,
     pub first_run: bool,

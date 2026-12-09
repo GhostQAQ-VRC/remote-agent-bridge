@@ -279,6 +279,10 @@ export function NetworkSettings() {
     if (!enabled) return '已停用';
     if (kind === 'easytier' && underlayRuntime?.easytier.running) return u.easytier.noTun ? '运行中 · 转发' : '运行中 · TUN';
     if (kind === 'easytier' && underlayRuntime?.easytier.error) return '启动失败';
+    if (kind === 'n2n' && underlayRuntime?.n2n.running) return '运行中';
+    if (kind === 'n2n' && underlayRuntime?.n2n.error) return '启动失败';
+    if (kind === 'frp' && underlayRuntime?.frp.running) return '运行中';
+    if (kind === 'frp' && underlayRuntime?.frp.error) return '启动失败';
     const state = diag[kind];
     if (!state) return '待诊断';
     if (state.loading) return '诊断中';
@@ -290,6 +294,10 @@ export function NetworkSettings() {
     if (!enabled) return 'neutral';
     if (kind === 'easytier' && underlayRuntime?.easytier.running) return 'ok';
     if (kind === 'easytier' && underlayRuntime?.easytier.error) return 'warn';
+    if (kind === 'n2n' && underlayRuntime?.n2n.running) return 'ok';
+    if (kind === 'n2n' && underlayRuntime?.n2n.error) return 'warn';
+    if (kind === 'frp' && underlayRuntime?.frp.running) return 'ok';
+    if (kind === 'frp' && underlayRuntime?.frp.error) return 'warn';
     const state = diag[kind];
     if (!state) return 'warn';
     if (state.loading) return 'warn';
@@ -1161,7 +1169,7 @@ export function NetworkSettings() {
             priority={5}
             icon={<Waypoints size={14} />}
             title="N2N"
-            description="sidecar 虚拟局域网 · 10.127.0.0/16"
+            description="内置 edge.exe · 需要 TAP/管理员 · 10.127.0.0/16"
             enabled={u.n2n.enabled}
             onToggle={(v) => {
               setUnderlay('n2n', { enabled: v });
@@ -1214,7 +1222,7 @@ export function NetworkSettings() {
             priority={6}
             icon={<ArrowLeftRight size={14} />}
             title="FRP 映射"
-            description="通过 frps 映射端口；支持 Token、TLS、KCP/QUIC 与健康检查"
+            description="内置 frpc.exe · 自动启动 · Token/TLS/KCP/QUIC 与健康检查"
             enabled={u.frp.enabled}
             onToggle={(v) => {
               setUnderlay('frp', { enabled: v });

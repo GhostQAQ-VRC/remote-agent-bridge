@@ -370,6 +370,28 @@ export function Appearance() {
           }
         />
         <SettingRow
+          title="关闭窗口时最小化到托盘"
+          description="点击标题栏关闭按钮或 Alt+F4 时隐藏到系统托盘，后台保持连接。托盘菜单可退出。"
+          control={
+            <Switch
+              checked={settings.minimizeToTray}
+              onChange={(v) => void updateSettings({ minimizeToTray: v })}
+              ariaLabel="关闭窗口时最小化到托盘"
+            />
+          }
+        />
+        <SettingRow
+          title="开机启动"
+          description="登录 Windows 后自动启动 MeshDesk，并最小化到托盘。默认关闭。"
+          control={
+            <Switch
+              checked={settings.startWithWindows}
+              onChange={(v) => void updateSettings({ startWithWindows: v })}
+              ariaLabel="开机启动"
+            />
+          }
+        />
+        <SettingRow
           title="减少动画"
           description="关闭页面过渡、脉冲与雷达动画。系统级减少动态效果始终生效。"
           control={

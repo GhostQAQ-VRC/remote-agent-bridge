@@ -44,7 +44,8 @@
 - **刷新率**：默认 60 FPS，可选 30–360 FPS；跟随模式取“对方刷新率”和“本机刷新率”的较低值
   （对方 144 → 144，本机只有 144 而对方 300 → 144）
 - **SSH 终端**：密码认证、交互式 PTY、ANSI 输出、命令历史；输出在上、输入框在下，
-  上方是可自定义并持久化的常用命令
+  上方是可自定义并持久化的常用命令；支持保存常用服务器、删除/一键选回，页面和侧栏显示
+  在线 SSH 会话数；首次连接固定服务器主机密钥，指纹变化时拒绝连接
 - **鼠标模式**：绝对/相对一键切换；本机回环自动使用相对模式，点击画面锁定指针、Esc 释放
 - H.264 / H.265 → TCP → WebView2 WebCodecs 解码渲染
 - 鼠标 / 键盘注入（SendInput，绝对坐标、扩展扫描码）
@@ -63,7 +64,9 @@
 - **内置 EasyTier sidecar**：随客户端打包 `easytier-core`，按 EasyTier 2.6 的
   `[network_identity]` / `[[peer]]` / `[flags]` 结构写入 TOML 并自动启动/停止；`udp://` 中继
   会自动补一个同端口 `tcp://` 回退；诊断检查 DNS/TCP、进程、虚拟网卡与本地监听
-- **N2N / FRP / 信令诊断**：外部 sidecar 未启动时不再显示模糊的“等待”，而是给出具体失败项
+- **N2N / FRP 内置**：N2N edge/supernode 与 FRP frpc/frps 随客户端打包；启用后自动写配置、
+  启动/停止进程，并在网络接入页显示运行状态
+- **N2N / FRP / 信令诊断**：sidecar 未启动时不再显示模糊的“等待”，而是给出具体失败项
 - **MCP / AI 工具链**：内置 Streamable HTTP MCP 服务端（`/mcp`、Bearer Token）与
   `md-mcp.exe` stdio 桥接；12 个工具覆盖文件读写、命令、截图、鼠标键盘、剪贴板、进程；
   所有工具支持 `target=local|remote`，可沿加密会话操作远端目标
@@ -157,14 +160,17 @@ cargo build --release -p md-mcp
 ```
 
 工具默认操作本机；建立远程会话并在目标主机允许“接受远端 AI 调用”后，Agent 可传
-`"target": "remote"` 操作目标电脑。完整工具表、权限模型与安全边界见
-[`docs/MCP.md`](docs/MCP.md)。
+`"target": "remote"` 操作目标电脑。**目前 `target=remote` 需要目标运行 MeshDesk 桌面端
+（Windows）；Linux 服务器请使用 SSH 终端，MCP 尚未提供 SSH 执行通道。**
+完整工具表、权限模型与安全边界见 [`docs/MCP.md`](docs/MCP.md)。
 
 ### SSH 终端
 
 侧栏 **SSH** 页面直接连接服务器：主机、端口、用户名、密码，连接后进入 PTY 终端。
 命令在下方输入框执行；常用命令显示在输入框上方，单击填入、双击执行，右侧 `+` 可增删并
-保存到本机。实现与安全边界见 [`docs/SSH.md`](docs/SSH.md)。
+保存到本机。连接信息可保存为常用服务器（不保存密码），并显示当前 SSH 在线会话数。
+首次连接会记录服务器主机密钥指纹，后续不一致将拒绝连接。实现与安全边界见
+[`docs/SSH.md`](docs/SSH.md)。
 
 ### 更新源
 
@@ -242,7 +248,7 @@ crate 依赖：`apps/desktop` → `md-transport` / `md-capture` / `md-codec` / `
 ## 当前限制
 
 - 仅 Windows 采集/注入；macOS/Linux 尚未实现（crate 已隔离平台代码）。
-- EasyTier core 已随客户端打包并自动启动；N2N / FRP 仍需要外部二进制。
+- EasyTier、N2N、FRP 的 core 已随客户端打包；启用后自动启动。N2N edge 仍依赖系统虚拟网卡/TAP 驱动。
   EasyTier 默认使用转发模式（`--no-tun`，免管理员），节点仍可被其他节点通过虚拟 IP 访问，
   但本机不能主动访问其他节点（可用端口转发/SOCKS5）。需要双向访问时可在设置中切换 TUN（可选，需管理员）。
   详见 [`docs/UNDERLAYS.md`](docs/UNDERLAYS.md)。
@@ -251,7 +257,8 @@ crate 依赖：`apps/desktop` → `md-transport` / `md-capture` / `md-codec` / `
 - H.265 编码依赖 Windows 的同步 HEVC MFT；没有编码器的机器会回退 H.264。Android/Linux
   客户端尚未随本仓库交付。
 - 信令服务器只有注册/查询；打洞与中继未实现（P1）。
-- 单路上行/下行会话；无音频、文件传输、2FA、托盘、开机自启、自动更新、移动端。
+- 单路上行/下行会话；无音频、文件传输、2FA、移动端。关闭窗口默认最小化到托盘；开机启动默认关闭。
+- MCP 的 `target=remote` 只控制运行 MeshDesk 的 Windows 桌面端；Linux 服务器目前通过 SSH 终端操作，尚未接入 MCP。
 - 剪贴板仅文本；Ctrl+Alt+Del 由系统保留，无法注入。
 
 ## 目录

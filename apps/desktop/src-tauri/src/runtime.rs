@@ -3,6 +3,7 @@ use crate::dto::*;
 use crate::host::HostHandle;
 use crate::mcp_server::McpHandle;
 use crate::media::{MediaHub, VideoInfo};
+use crate::sidecar::ChildSidecar;
 use crate::sidecar::SidecarManager;
 use crate::ssh::SshManager;
 use md_core::device_code;
@@ -40,6 +41,8 @@ pub struct RuntimeInner {
     pub mcp_error: Mutex<Option<String>>,
     pub ssh: SshManager,
     pub sidecar: SidecarManager,
+    pub n2n_sidecar: ChildSidecar,
+    pub frp_sidecar: ChildSidecar,
     pub last_peers: Mutex<String>,
     pub media: MediaHub,
 }
@@ -106,6 +109,8 @@ impl Runtime {
                 mcp_error: Mutex::new(None),
                 ssh: SshManager::default(),
                 sidecar: SidecarManager::default(),
+                n2n_sidecar: ChildSidecar::default(),
+                frp_sidecar: ChildSidecar::default(),
                 last_peers: Mutex::new("[]".into()),
                 media,
             }),
@@ -247,8 +252,11 @@ impl Runtime {
             lan_peers,
             trusted,
             mcp: crate::mcp_server::runtime_state(self),
+            ssh_sessions: self.inner.ssh.count(),
             underlay_runtime: UnderlayRuntimeDto {
                 easytier: self.inner.sidecar.status(),
+                n2n: self.inner.n2n_sidecar.status(),
+                frp: self.inner.frp_sidecar.status(),
             },
             version: env!("CARGO_PKG_VERSION").to_string(),
             first_run,
@@ -654,10 +662,74 @@ impl Runtime {
         }
     }
 
+    pub fn sync_n2n(&self) -> anyhow::Result<()> {
+        let settings = self.settings();
+        if !settings.underlays.n2n.enabled {
+            self.stop_n2n();
+            return Ok(());
+        }
+        let Some(binary) = crate::sidecar::find_n2n() else {
+            anyhow::bail!("未找到 edge.exe；请确认 n2n 随客户端一起安装");
+        };
+        let log = self.inner.data_dir.join("logs").join("n2n.log");
+        self.inner
+            .n2n_sidecar
+            .start(
+                &binary,
+                &crate::sidecar::n2n_args(&settings.underlays.n2n),
+                &log,
+            )
+            .map_err(|err| anyhow::anyhow!(err))?;
+        self.emit_state();
+        Ok(())
+    }
+
+    pub fn stop_n2n(&self) {
+        self.inner.n2n_sidecar.stop();
+        self.emit_state();
+    }
+
+    pub fn sync_frp(&self) -> anyhow::Result<()> {
+        let settings = self.settings();
+        if !settings.underlays.frp.enabled {
+            self.stop_frp();
+            return Ok(());
+        }
+        if settings.underlays.frp.server.trim().is_empty() {
+            anyhow::bail!("FRP 服务器地址为空");
+        }
+        let Some(binary) = crate::sidecar::find_frp() else {
+            anyhow::bail!("未找到 frpc.exe；请确认 FRP 随客户端一起安装");
+        };
+        let config = self.inner.data_dir.join("sidecars").join("frpc.toml");
+        if let Some(parent) = config.parent() {
+            let _ = std::fs::create_dir_all(parent);
+        }
+        std::fs::write(
+            &config,
+            crate::sidecar::frp_toml(&settings.underlays.frp, &self.inner.data_dir),
+        )
+        .map_err(|err| anyhow::anyhow!("写入 frpc.toml 失败：{err}"))?;
+        let log = self.inner.data_dir.join("logs").join("frpc.log");
+        self.inner
+            .frp_sidecar
+            .start(&binary, &["-c".into(), config.display().to_string()], &log)
+            .map_err(|err| anyhow::anyhow!(err))?;
+        self.emit_state();
+        Ok(())
+    }
+
+    pub fn stop_frp(&self) {
+        self.inner.frp_sidecar.stop();
+        self.emit_state();
+    }
+
     pub fn shutdown(&self) {
         self.stop_host();
         self.stop_mcp();
         self.stop_easytier();
+        self.stop_n2n();
+        self.stop_frp();
         self.stop_discovery();
         if let Some(controller) = self.inner.controller.lock().take() {
             controller.cancel.cancel();

@@ -36,7 +36,10 @@ const defaultSettings: Settings = {
   fpsMode: 'fixed',
   maxFps: 60,
   sshQuickCommands: ['ls -la', 'pwd', 'df -h', 'uname -a', 'top'],
+  sshProfiles: [],
   reduceMotion: false,
+  startWithWindows: false,
+  minimizeToTray: true,
   mcpEnabled: false,
   mcpPort: 21119,
   mcpToken: 'mcp_dev_7f3a9c2e5b8d41a6',
@@ -317,10 +320,13 @@ function baseSnapshot(): AppSnapshot {
       error: null,
       workspace: defaultSettings.mcpWorkspace,
     },
+    sshSessions: 0,
     underlayRuntime: {
       easytier: { running: false, error: 'EasyTier sidecar not running' },
+      n2n: { running: false },
+      frp: { running: false },
     },
-    version: '0.3.7 (dev)',
+    version: '0.3.8 (dev)',
     firstRun: false,
   };
 }
@@ -728,8 +734,8 @@ network_secret = ""
 
   async checkUpdate(): Promise<UpdateInfo> {
     return {
-      current: '0.3.7',
-      latest: '0.3.7',
+      current: '0.3.8',
+      latest: '0.3.8',
       available: false,
       url: 'https://github.com/GhostQAQ-VRC/remote-agent-bridge/releases',
       notes: '',

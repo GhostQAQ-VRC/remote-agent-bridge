@@ -27,7 +27,29 @@ pub struct SshManager {
     sessions: Mutex<HashMap<String, SshHandle>>,
 }
 
-struct SshClient;
+impl SshManager {
+    pub fn count(&self) -> usize {
+        self.sessions.lock().len()
+    }
+}
+
+struct SshClient {
+    host: String,
+    port: u16,
+    known_hosts: Arc<Mutex<HashMap<String, String>>>,
+    known_path: std::path::PathBuf,
+}
+
+fn known_host_key(host: &str, port: u16) -> String {
+    format!("{}:{}", host.trim().to_ascii_lowercase(), port)
+}
+
+fn load_known_hosts(path: &std::path::Path) -> HashMap<String, String> {
+    std::fs::read_to_string(path)
+        .ok()
+        .and_then(|raw| serde_json::from_str(&raw).ok())
+        .unwrap_or_default()
+}
 
 #[async_trait::async_trait]
 impl client::Handler for SshClient {
@@ -35,10 +57,23 @@ impl client::Handler for SshClient {
 
     async fn check_server_key(
         &mut self,
-        _key: &russh::keys::key::PublicKey,
+        key: &russh::keys::key::PublicKey,
     ) -> Result<bool, Self::Error> {
-        // The terminal UI is an explicit, user-initiated connection to a host
-        // they typed. Full known_hosts pinning is a follow-up.
+        let fingerprint = key.fingerprint();
+        let host = known_host_key(&self.host, self.port);
+        let mut known = self.known_hosts.lock();
+        if let Some(expected) = known.get(&host) {
+            if expected != &fingerprint {
+                tracing::warn!(host = %host, "SSH host key mismatch; refusing connection");
+                return Ok(false);
+            }
+            return Ok(true);
+        }
+        known.insert(host.clone(), fingerprint.clone());
+        if let Ok(raw) = serde_json::to_vec_pretty(&*known) {
+            let _ = std::fs::write(&self.known_path, raw);
+        }
+        tracing::info!(host = %host, fingerprint = %fingerprint, "SSH host key learned (TOFU)");
         Ok(true)
     }
 }
@@ -63,9 +98,16 @@ pub async fn open(runtime: Runtime, params: SshParams) -> Result<String, String>
         inactivity_timeout: None,
         ..Default::default()
     });
+    let known_path = runtime.inner.data_dir.join("ssh_known_hosts.json");
+    let ssh_client = SshClient {
+        host: params.host.trim().to_string(),
+        port: params.port,
+        known_hosts: Arc::new(Mutex::new(load_known_hosts(&known_path))),
+        known_path,
+    };
     let session: Handle<SshClient> = tokio::time::timeout(
         Duration::from_secs(12),
-        client::connect(config, (params.host.as_str(), params.port), SshClient),
+        client::connect(config, (params.host.as_str(), params.port), ssh_client),
     )
     .await
     .map_err(|_| "SSH 连接超时".to_string())?
@@ -120,6 +162,7 @@ pub async fn open(runtime: Runtime, params: SshParams) -> Result<String, String>
         )),
         message: None,
     });
+    runtime.emit_state();
     let runtime2 = runtime.clone();
     let id2 = id.clone();
     tokio::spawn(async move {
@@ -132,6 +175,7 @@ pub async fn open(runtime: Runtime, params: SshParams) -> Result<String, String>
             data: None,
             message: None,
         });
+        runtime2.emit_state();
     });
     Ok(id)
 }
@@ -238,6 +282,7 @@ pub fn disconnect(runtime: &Runtime, id: &str) {
         let _ = handle.tx.send(SshCmd::Close);
         handle.cancel.cancel();
     }
+    runtime.emit_state();
 }
 
 #[cfg(test)]

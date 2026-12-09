@@ -5,6 +5,7 @@ import {
   CircleStop,
   Eraser,
   Plus,
+  Save,
   Server,
   ShieldAlert,
   TerminalSquare,
@@ -49,6 +50,49 @@ export function Ssh() {
   const quick = snapshot.settings.sshQuickCommands?.length
     ? snapshot.settings.sshQuickCommands
     : defaultQuick;
+  const profiles = snapshot.settings.sshProfiles ?? [];
+
+  const sameProfile = (p: { host: string; port: number; username: string }) =>
+    p.host === host.trim() && p.port === (Number(port) || 22) && p.username === username.trim();
+
+  const saveProfile = () => {
+    if (!host.trim() || !username.trim()) {
+      pushToast('warn', '请先填写主机和用户名');
+      return;
+    }
+    const existing = profiles.find(sameProfile);
+    const next = existing
+      ? profiles.map((p) =>
+          p.id === existing.id
+            ? { ...p, name: existing.name || `${username.trim()}@${host.trim()}` }
+            : p,
+        )
+      : [
+          {
+            id: crypto.randomUUID(),
+            name: `${username.trim()}@${host.trim()}`,
+            host: host.trim(),
+            port: Number(port) || 22,
+            username: username.trim(),
+            lastConnectedAt: 0,
+          },
+          ...profiles,
+        ];
+    void updateSettings({ sshProfiles: next });
+    pushToast('ok', existing ? '常用服务器已更新' : '已保存到常用服务器');
+  };
+
+  const removeProfile = (id: string) => {
+    void updateSettings({ sshProfiles: profiles.filter((p) => p.id !== id) });
+  };
+
+  const useProfile = (profile: (typeof profiles)[number]) => {
+    setHost(profile.host);
+    setPort(String(profile.port));
+    setUsername(profile.username);
+    setPassword('');
+    setError('');
+  };
 
   useEffect(() => {
     return bridge.onSsh((event: SshEvent) => {
@@ -143,6 +187,14 @@ export function Ssh() {
       setSessionId(id);
       setStatus('connected');
       setPassword('');
+      const existing = profiles.find(sameProfile);
+      if (existing) {
+        void updateSettings({
+          sshProfiles: profiles.map((p) =>
+            p.id === existing.id ? { ...p, lastConnectedAt: Date.now() } : p,
+          ),
+        });
+      }
     } catch (err) {
       setError(String(err));
       setStatus('error');
@@ -184,7 +236,11 @@ export function Ssh() {
         title="SSH 终端"
         description="不经过远程桌面，直接连接服务器的 shell。输出在上方终端，输入框在下方，常用命令在输入框上方。"
         actions={
-          sessionId ? (
+          <>
+            <Badge tone={snapshot.sshSessions > 0 ? 'ok' : 'neutral'} dot>
+              SSH {snapshot.sshSessions} 台在线
+            </Badge>
+            {sessionId ? (
             <Badge
               tone={status === 'connected' ? 'ok' : status === 'error' ? 'bad' : 'warn'}
               dot
@@ -192,9 +248,10 @@ export function Ssh() {
             >
               {status === 'connected' ? '已连接' : status === 'error' ? '连接错误' : '已关闭'}
             </Badge>
-          ) : (
-            <Badge tone="neutral" dot>未连接</Badge>
-          )
+            ) : (
+              <Badge tone="neutral" dot>未连接</Badge>
+            )}
+          </>
         }
       />
 
@@ -258,20 +315,66 @@ export function Ssh() {
             )}
             <div className="flex items-center justify-between border-t border-line/60 px-5 py-3.5">
               <div className="text-[10px] text-ink-4">
-                首次连接会接受服务器主机密钥；后续会加入已知主机校验。
+                首次连接会记录服务器主机密钥指纹；后续指纹不一致将拒绝连接。
               </div>
-              <Button
-                variant="primary"
-                loading={connecting}
-                icon={<ArrowUpRight size={13} />}
-                onClick={() => void connect()}
-              >
-                {connecting ? '连接中' : '连接'}
-              </Button>
+              <div className="flex items-center gap-2">
+                <Button
+                  variant="secondary"
+                  icon={<Save size={12} />}
+                  onClick={saveProfile}
+                >
+                  保存常用
+                </Button>
+                <Button
+                  variant="primary"
+                  loading={connecting}
+                  icon={<ArrowUpRight size={13} />}
+                  onClick={() => void connect()}
+                >
+                  {connecting ? '连接中' : '连接'}
+                </Button>
+              </div>
             </div>
           </section>
 
           <div className="space-y-4">
+            <div className="rounded-[14px] border border-line/70 bg-surface/55 p-4">
+              <div className="flex items-center gap-2 text-[11.5px] font-medium text-ink">
+                <Server size={13} className="text-accent" /> 常用服务器
+                <span className="ml-auto text-[9px] text-ink-4">{profiles.length} 台</span>
+              </div>
+              {profiles.length === 0 ? (
+                <div className="mt-2 text-[10px] leading-relaxed text-ink-4">
+                  填写连接信息后点“保存常用”，下次可直接选回，不需要重新输入。
+                </div>
+              ) : (
+                <div className="mt-2 space-y-1.5">
+                  {profiles.slice(0, 6).map((profile) => (
+                    <div
+                      key={profile.id}
+                      className="group flex items-center gap-1 rounded-[7px] border border-line/60 bg-surface px-2 py-1.5"
+                    >
+                      <button
+                        onClick={() => useProfile(profile)}
+                        className="min-w-0 flex-1 text-left"
+                      >
+                        <div className="truncate text-[10.5px] text-ink">{profile.name}</div>
+                        <div className="truncate font-mono text-[9px] text-ink-4">
+                          {profile.username}@{profile.host}:{profile.port}
+                        </div>
+                      </button>
+                      <button
+                        onClick={() => removeProfile(profile.id)}
+                        className="flex h-5 w-5 shrink-0 items-center justify-center rounded-[5px] text-ink-4 opacity-0 transition-opacity hover:bg-bad-soft hover:text-bad group-hover:opacity-100"
+                        title="删除常用服务器"
+                      >
+                        <Trash2 size={10} />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
             <div className="rounded-[14px] border border-line/70 bg-surface/55 p-4">
               <div className="flex items-center gap-2 text-[11.5px] font-medium text-ink">
                 <Server size={13} className="text-accent" /> 连接能力

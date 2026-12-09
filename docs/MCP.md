@@ -166,3 +166,6 @@ cargo build --release -p md-mcp
 - 没有 OAuth / 多用户令牌；令牌是单个本机秘密。
 - 未提供逐次人工确认；安全模型是“能力开关 + 主机许可 + 审计”。
 - 审计不持久化，重启后清空。
+
+
+> **Linux 服务器限制**：`target=remote` 需要目标运行 MeshDesk Windows 桌面端；Linux 服务器目前通过 SSH 终端操作，尚未接入 MCP。

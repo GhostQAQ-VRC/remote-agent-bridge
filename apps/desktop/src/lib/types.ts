@@ -193,7 +193,10 @@ export interface Settings {
   fpsMode: 'fixed' | 'match';
   maxFps: number;
   sshQuickCommands: string[];
+  sshProfiles: SshProfile[];
   reduceMotion: boolean;
+  startWithWindows: boolean;
+  minimizeToTray: boolean;
   mcpEnabled: boolean;
   mcpPort: number;
   mcpToken: string;
@@ -205,6 +208,15 @@ export interface Settings {
   mcpAllowScreen: boolean;
   mcpAllowClipboardWrite: boolean;
   mcpWorkspace: string;
+}
+
+export interface SshProfile {
+  id: string;
+  name: string;
+  host: string;
+  port: number;
+  username: string;
+  lastConnectedAt: number;
 }
 
 export interface SessionStats {
@@ -319,6 +331,8 @@ export interface SidecarStatus {
 
 export interface UnderlayRuntime {
   easytier: SidecarStatus;
+  n2n: SidecarStatus;
+  frp: SidecarStatus;
 }
 
 export interface CodecCaps {
@@ -385,6 +399,7 @@ export interface AppSnapshot {
   lanPeers: LanPeer[];
   trusted: TrustedDevice[];
   mcp: McpRuntime;
+  sshSessions: number;
   underlayRuntime: UnderlayRuntime;
   version: string;
   firstRun: boolean;

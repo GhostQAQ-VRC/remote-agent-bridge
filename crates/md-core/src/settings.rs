@@ -23,6 +23,10 @@ pub struct EasyTierListener {
     pub port: u16,
 }
 
+fn default_true() -> bool {
+    true
+}
+
 impl Default for EasyTierListener {
     fn default() -> Self {
         Self {
@@ -286,6 +290,18 @@ impl Default for UnderlaySettings {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SshProfile {
+    pub id: String,
+    pub name: String,
+    pub host: String,
+    pub port: u16,
+    pub username: String,
+    #[serde(default)]
+    pub last_connected_at: u64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Settings {
     pub device_name: String,
@@ -304,7 +320,12 @@ pub struct Settings {
     pub fps_mode: String,
     pub max_fps: u32,
     pub ssh_quick_commands: Vec<String>,
+    pub ssh_profiles: Vec<SshProfile>,
     pub reduce_motion: bool,
+    #[serde(default)]
+    pub start_with_windows: bool,
+    #[serde(default = "default_true")]
+    pub minimize_to_tray: bool,
     // MCP / AI access
     pub mcp_enabled: bool,
     pub mcp_port: u16,
@@ -344,7 +365,10 @@ impl Default for Settings {
                 "uname -a".into(),
                 "top".into(),
             ],
+            ssh_profiles: Vec::new(),
             reduce_motion: false,
+            start_with_windows: false,
+            minimize_to_tray: true,
             mcp_enabled: false,
             mcp_port: 21119,
             mcp_token: String::new(),
@@ -514,6 +538,14 @@ mod forwarding_default_tests {
             "EasyTier should default to forwarding mode"
         );
         assert!(settings.tun_choice_made);
+    }
+
+    #[test]
+    fn window_defaults_are_tray_on_autostart_off() {
+        let settings: Settings = serde_json::from_str("{}").unwrap();
+        assert!(settings.minimize_to_tray);
+        assert!(!settings.start_with_windows);
+        assert!(settings.ssh_profiles.is_empty());
     }
 
     #[test]

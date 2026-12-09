@@ -1,4 +1,4 @@
-# Verification Report — MeshDesk 0.3.7
+# Verification Report — MeshDesk 0.3.8
 
 Date: 2026-12-09
 Host: Windows 11 26200 (x64), 1920×1080 · WebView2 158.0.4370.61
@@ -10,7 +10,7 @@ Toolchains: rustc 1.100.1, Node 24.21.0, MSVC 14.44, Windows SDK 10.0.26100
 |---|---|
 | `cargo fmt --all -- --check` | pass |
 | `cargo clippy --workspace --all-targets -- -D warnings` | pass (0 warnings) |
-| `cargo test --workspace` | **30 passed**, 0 failed |
+| `cargo test --workspace` | **34 passed**, 0 failed |
 | `npm run build` (frontend) | pass, 847 kB JS / 93 kB CSS |
 | Release build (`tauri build --no-bundle`) | see §8 |
 
@@ -346,6 +346,27 @@ mtu = 1380
 - Diagnostics now checks the TCP sibling for `udp://` peers and reports both transport results.
 - The generated TOML copied from the settings page comes from the backend writer, so the stale
   frontend copy-schema is gone.
+
+## 8.3 Desktop shell, SSH manager, bundled cores (0.3.8)
+
+- **Tray**: `Tauri Window` was sent `WM_CLOSE`; after 2 s the window was
+  `visible=False` while the process and EasyTier stayed alive. `--minimized` also leaves the
+  window hidden; the normal launch shows it. Tray menu contains 显示/退出.
+- **Autostart**: with `startWithWindows=true`, the app wrote
+  `HKCU\Software\Microsoft\Windows\CurrentVersion\Run\MeshDesk =
+  "...\meshdesk.exe" --minimized`; switching it off removed the value.
+- **SSH**: saved profiles (host/port/user/name, no password), active-session counter in the
+  snapshot/sidebar, and TOFU host-key pinning (`ssh_known_hosts.json`).
+- **Bundled cores**: FRP v0.72.0 (`frpc.exe`/`frps.exe`, Apache-2.0) and N2N v2.3
+  (`edge.exe`/`supernode.exe`, GPL-3.0 with license/source notice) live under `sidecars/frp`
+  and `sidecars/n2n`; enabling them starts/stops the child process and shows runtime status.
+  FRP auto-start was exercised against an unreachable test server: frpc started, logged
+  `connect to server error`, and stayed under management.
+- **Security**: SSH host keys are pinned, sidecar stdout/stderr is passed through a
+  `network_secret`/token/password/key redactor (existing logs are scrubbed on next start),
+  CSP dropped `unsafe-eval`, and elevated PowerShell paths are single-quote escaped.
+- **MCP/Linux**: `target=remote` remains MeshDesk-Windows only; Linux is available through the
+  SSH terminal, not through MCP tools. This is documented as a limitation.
 
 ## 9. Review-driven fixes
 

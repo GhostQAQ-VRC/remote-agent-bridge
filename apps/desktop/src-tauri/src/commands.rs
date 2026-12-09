@@ -5,6 +5,7 @@ use crate::runtime::{normalize_code, Runtime};
 use md_core::crypto::hash_password;
 use md_core::settings::Settings;
 use tauri::{Manager, State};
+use tauri_plugin_autostart::ManagerExt;
 
 #[tauri::command]
 pub fn get_state(runtime: State<'_, Runtime>) -> SnapshotDto {
@@ -107,6 +108,17 @@ pub async fn set_settings(
     if next.mcp_workspace.trim().is_empty() {
         next.mcp_workspace = md_mcp::default_workspace().display().to_string();
     }
+    if old.start_with_windows != next.start_with_windows {
+        let manager = runtime.inner.app.autolaunch();
+        let result = if next.start_with_windows {
+            manager.enable()
+        } else {
+            manager.disable()
+        };
+        if let Err(err) = result {
+            return Err(format!("设置开机启动失败：{err}"));
+        }
+    }
     {
         let mut state = runtime.inner.state.lock();
         state.settings = next.clone();
@@ -131,6 +143,30 @@ pub async fn set_settings(
             }
         } else {
             runtime.stop_easytier();
+        }
+    }
+
+    let n2n_changed = serde_json::to_string(&old.underlays.n2n).ok()
+        != serde_json::to_string(&next.underlays.n2n).ok();
+    if n2n_changed {
+        if next.underlays.n2n.enabled {
+            if let Err(err) = runtime.sync_n2n() {
+                runtime.toast("error", format!("N2N 启动失败：{err}"));
+            }
+        } else {
+            runtime.stop_n2n();
+        }
+    }
+
+    let frp_changed = serde_json::to_string(&old.underlays.frp).ok()
+        != serde_json::to_string(&next.underlays.frp).ok();
+    if frp_changed {
+        if next.underlays.frp.enabled {
+            if let Err(err) = runtime.sync_frp() {
+                runtime.toast("error", format!("FRP 启动失败：{err}"));
+            }
+        } else {
+            runtime.stop_frp();
         }
     }
 
