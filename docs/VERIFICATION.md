@@ -1,6 +1,6 @@
-# Verification Report — MeshDesk 0.3.4
+# Verification Report — MeshDesk 0.3.5
 
-Date: 2026-12-08
+Date: 2026-12-09
 Host: Windows 11 26200 (x64), 1920×1080 · WebView2 158.0.4370.61
 Toolchains: rustc 1.100.1, Node 24.21.0, MSVC 14.44, Windows SDK 10.0.26100
 
@@ -10,8 +10,8 @@ Toolchains: rustc 1.100.1, Node 24.21.0, MSVC 14.44, Windows SDK 10.0.26100
 |---|---|
 | `cargo fmt --all -- --check` | pass |
 | `cargo clippy --workspace --all-targets -- -D warnings` | pass (0 warnings) |
-| `cargo test --workspace` | **25 passed**, 0 failed |
-| `npm run build` (frontend) | pass, 458 kB JS / 78 kB CSS |
+| `cargo test --workspace` | **27 passed**, 0 failed |
+| `npm run build` (frontend) | pass, 845 kB JS / 93 kB CSS |
 | Release build (`tauri build --no-bundle`) | see §8 |
 
 Unit coverage includes framing bounds, media header, Base32 device codes + checksum,
@@ -221,7 +221,21 @@ Known visual notes:
   the match calculation is unit-tested:
   `match(60, 144, 144)=144`, `match(60, 300, 144)=144`, `match(60, 144, 60)=60`,
   `fixed(60)=60`.
-- H.264 remains the automatic/fallback path; selecting H.265 without an encoder returns H.264.
+- H.264 now uses a Media Foundation hardware encoder when available; selecting H.265 without
+  an encoder returns H.264. The OpenH264 CPU encoder remains the automatic fallback.
+
+### Hardware H.264 (0.3.5)
+
+- `md-codec::h264_hw` enumerates Media Foundation hardware H.264 encoders, unlocks the
+  asynchronous MFT, creates a D3D11 device/DXGI manager, configures NV12 input and H.264
+  Annex-B output with BT.709 VUI, and drives `METransformNeedInput` / `METransformHaveOutput`.
+- Test machine: Intel Arc B580, Intel Quick Sync Video H.264 Encoder MFT. A 1920×1080 DXGI
+  capture + encode bench produced **119/120 encoded frames in 1.25 s (~95 fps)**; the first
+  output was an IDR with SPS/PPS. Decoded YUV color bars matched the BT.709 source exactly
+  (`[126,128,128]`, `[80,112,198]`, `[133,82,63]`, `[58,194,118]`).
+- `SessionAccepted.encoder` reports `gpu`/`cpu`; the session stats render `H.264 · GPU`. If the
+  MFT cannot be configured or stalls for 90 frames, the host rebuilds the encoder with
+  OpenH264 and continues the session.
 
 ### Color, mouse and SSH
 
@@ -266,7 +280,7 @@ tokens wrap inside the code block).
 
 ## 8. Release build
 
-`tauri build --no-bundle` completes and produces `target/release/meshdesk.exe` (18.8 MB) with
+`tauri build --no-bundle` completes and produces `target/release/meshdesk.exe` (20.0 MB) with
 embedded frontend assets (final build log: `Finished release profile in 1m 06s`). The release
 binary was smoke-tested with CDP over the embedded `http://tauri.localhost/` page: the app
 shell loaded, the host auto-started on 21118, the controller reconnected, the host approved

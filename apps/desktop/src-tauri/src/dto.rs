@@ -87,6 +87,7 @@ pub struct StatsDto {
     pub width: u32,
     pub height: u32,
     pub codec: String,
+    pub encoder: String,
     pub frames: u64,
 }
 
@@ -165,6 +166,7 @@ pub struct UnderlayRuntimeDto {
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CodecCapsDto {
+    pub h264_hardware: Option<String>,
     pub h265_encode: bool,
     pub local_refresh_hz: u32,
 }

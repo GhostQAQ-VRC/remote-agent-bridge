@@ -2,6 +2,26 @@
 
 All notable changes to MeshDesk. This project is pre-1.0; interfaces may change.
 
+## [0.3.5] — 2026-12-09
+
+### Fixed
+
+- H.264 is now hardware-accelerated by default on Windows: MeshDesk enumerates Media Foundation
+  hardware encoders (Intel Quick Sync, NVIDIA/AMD vendor MFTs), feeds D3D11 NV12 textures and
+  drives the encoder's asynchronous event model. Previously H.264 always used the OpenH264 CPU
+  encoder.
+- Automatic fallback: if no hardware MFT can be configured, or it produces no output, the host
+  transparently switches to OpenH264 for the same session. Encoder choice is visible in
+  Settings → 串流编码 (GPU/CPU) and in the live session stats (`H.264 · GPU`).
+- Hardware H.264 keeps the BT.709 limited-range conversion and VUI, so the Intel dark/low-contrast
+  regression stays fixed on the GPU path.
+
+### Verified
+
+- Intel Quick Sync H.264 MFT on Intel Arc B580: 1080p capture + encode sustained ~95 fps in the
+  headless bench; decoded YUV color bars match the BT.709 source exactly.
+- `cargo test --workspace`, clippy and the frontend production build pass.
+
 ## [0.3.4] — 2026-12-09
 
 ### Changed

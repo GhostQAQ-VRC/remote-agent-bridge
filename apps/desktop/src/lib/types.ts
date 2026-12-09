@@ -213,6 +213,7 @@ export interface SessionStats {
   width: number;
   height: number;
   codec: string;
+  encoder?: string;
   frames: number;
   lostPct?: number;
 }
@@ -320,6 +321,7 @@ export interface UnderlayRuntime {
 }
 
 export interface CodecCaps {
+  h264Hardware: string | null;
   h265Encode: boolean;
   localRefreshHz: number;
 }

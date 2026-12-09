@@ -37,8 +37,10 @@
   石墨），4 种界面风格（Claude 经典、现代极简、纸感编辑、柔雾），统一变量驱动、即时切换
 - 真实屏幕采集：DXGI Desktop Duplication（含光标合成）、多显示器列表与切换；
   自动处理 Intel Arc 的 FP16 scRGB 桌面格式，并在异常时回退 GDI 采集，避免远端的暗画面对比度
-- **H.264 / H.265 编码**：H.264 使用 OpenH264；H.265 使用 Windows Media Foundation HEVC
-  MFT（硬件或系统扩展），WebCodecs 解码并自动处理 `hvcC` 参数集；不可用时回退 H.264
+- **H.264 / H.265 编码**：H.264 优先使用 Media Foundation 硬件编码器（Intel Quick Sync、
+  NVIDIA/AMD 厂商 MFT，D3D11 NV12 输入），不可用时回退 OpenH264 CPU 编码；H.265 使用
+  Windows Media Foundation HEVC MFT，WebCodecs 解码并自动处理 `hvcC` 参数集；不可用时
+  回退 H.264。设置页与实时统计会标出当前是 GPU 还是 CPU 编码
 - **刷新率**：默认 60 FPS，可选 30–360 FPS；跟随模式取“对方刷新率”和“本机刷新率”的较低值
   （对方 144 → 144，本机只有 144 而对方 300 → 144）
 - **SSH 终端**：密码认证、交互式 PTY、ANSI 输出、命令历史；输出在上、输入框在下，
@@ -214,7 +216,8 @@ cargo run -p md-cli -- connect 127.0.0.1:21118 --password test12345 --seconds 5
 │                                     ├─ Controller session  │
 │                                     ├─ Host listener       │
 │                                     ├─ DXGI capture thread │
-│                                     ├─ OpenH264 encoder    │
+│                                     ├─ QSV/MF H.264 encoder │
+│                                     ├─ OpenH264 fallback    │
 │                                     ├─ SendInput injection │
 │                                     └─ local WS media bridge│
 └────────────────────────────────────────────────────────────┘
@@ -256,7 +259,7 @@ crate 依赖：`apps/desktop` → `md-transport` / `md-capture` / `md-codec` / `
 crates/md-core        协议 / 加密 / 身份 / 配置
 crates/md-transport   TCP 加密通道与握手
 crates/md-capture     Windows DXGI 采集
-crates/md-codec       BGRA→I420 + OpenH264 编码
+crates/md-codec       BGRA→I420/NV12 + MF 硬件 H.264 + OpenH264 回退
 crates/md-input       SendInput 注入
 crates/md-underlay    局域网发现与地址工具
 crates/md-mcp         MCP 工具执行器 + stdio 桥接二进制

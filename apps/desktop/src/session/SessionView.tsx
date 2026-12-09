@@ -798,7 +798,12 @@ export function SessionView({ session }: { session: SessionState }) {
 
           <div className="mt-3 grid grid-cols-2 gap-2">
             {[
-              ['编码', session.stats?.codec ?? 'H.264'],
+              [
+                '编码',
+                session.stats
+                  ? `${session.stats.codec}${session.stats.encoder === 'gpu' ? ' · GPU' : session.stats.encoder === 'cpu' ? ' · CPU' : ''}`
+                  : 'H.264',
+              ],
               ['分辨率', session.stats ? `${session.stats.width}×${session.stats.height}` : '—'],
               ['码率', session.stats ? formatBitrate(session.stats.kbps) : '—'],
               ['延迟', `${session.stats?.rttMs ?? session.route?.rttMs ?? 0} ms`],

@@ -1,6 +1,7 @@
 use crate::dto::{AppEventDto, HostAuthRequestDto, PeerDto, RouteDto, SessionDto};
 use crate::runtime::Runtime;
 use md_capture::{list_displays, DisplayInfo, ScreenCapturer};
+use md_codec::h264_hw::H264HwEncoder;
 use md_codec::{H264Encoder, HevcEncoder};
 use md_core::crypto::verify_password;
 use md_core::framing::{media_packet, MediaHeader, CODEC_H264, CODEC_H265, MEDIA_FLAG_KEYFRAME};
@@ -66,7 +67,8 @@ struct OutFrame {
 }
 
 enum ActiveEncoder {
-    H264(Box<H264Encoder>),
+    H264Gpu(Box<H264HwEncoder>),
+    H264Cpu(Box<H264Encoder>),
     H265(Box<HevcEncoder>),
 }
 
@@ -76,10 +78,29 @@ impl ActiveEncoder {
             "h265" => HevcEncoder::new(bitrate, fps)
                 .ok()
                 .map(|e| Self::H265(Box::new(e))),
-            _ => H264Encoder::new(bitrate, fps)
-                .ok()
-                .map(|e| Self::H264(Box::new(e))),
+            _ => match H264HwEncoder::new(bitrate, fps) {
+                Ok(encoder) => {
+                    tracing::info!(encoder = encoder.name(), "hardware H.264 encoder selected");
+                    Some(Self::H264Gpu(Box::new(encoder)))
+                }
+                Err(err) => {
+                    tracing::warn!(%err, "hardware H.264 unavailable; using OpenH264");
+                    H264Encoder::new(bitrate, fps)
+                        .ok()
+                        .map(|e| Self::H264Cpu(Box::new(e)))
+                }
+            },
         }
+    }
+
+    fn software_h264(bitrate: u32, fps: u32) -> Option<Self> {
+        H264Encoder::new(bitrate, fps)
+            .ok()
+            .map(|e| Self::H264Cpu(Box::new(e)))
+    }
+
+    fn is_hardware(&self) -> bool {
+        matches!(self, Self::H264Gpu(_))
     }
 
     fn encode(
@@ -91,14 +112,16 @@ impl ActiveEncoder {
         pts_ms: u32,
     ) -> Result<Option<md_codec::EncodedFrame>, md_codec::CodecError> {
         match self {
-            Self::H264(encoder) => encoder.encode(bgra, stride, width, height, pts_ms),
+            Self::H264Gpu(encoder) => encoder.encode(bgra, stride, width, height, pts_ms),
+            Self::H264Cpu(encoder) => encoder.encode(bgra, stride, width, height, pts_ms),
             Self::H265(encoder) => encoder.encode(bgra, stride, width, height, pts_ms),
         }
     }
 
     fn request_keyframe(&mut self) {
         match self {
-            Self::H264(encoder) => encoder.request_keyframe(),
+            Self::H264Gpu(encoder) => encoder.request_keyframe(),
+            Self::H264Cpu(encoder) => encoder.request_keyframe(),
             Self::H265(encoder) => encoder.request_keyframe(),
         }
     }
@@ -378,6 +401,11 @@ async fn handle_connection(
                 codec: codec.to_string(),
                 fps,
                 bitrate_kbps,
+                encoder: if codec == "h264" && md_codec::h264_hw::available() {
+                    "gpu".into()
+                } else {
+                    "cpu".into()
+                },
             },
         )))
         .await?;
@@ -859,8 +887,19 @@ fn capture_worker(
                         last_sent = Instant::now();
                         errors = 0;
                     }
-                    Ok(None) => {}
-                    Err(err) => tracing::debug!(%err, "encode failed"),
+                    Ok(None) => std::thread::sleep(Duration::from_millis(1)),
+                    Err(err) => {
+                        tracing::warn!(%err, "encode failed");
+                        if encoder.is_hardware() {
+                            if let Some(software) = ActiveEncoder::software_h264(bitrate, fps) {
+                                tracing::warn!(
+                                    "hardware H.264 encoder failed; fallback to OpenH264"
+                                );
+                                encoder = software;
+                                errors = 0;
+                            }
+                        }
+                    }
                 }
             }
             Ok(None) => {}

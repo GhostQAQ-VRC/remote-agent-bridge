@@ -39,6 +39,7 @@ export function Streaming() {
   const remote = session?.displays.find((d) => d.id === session.displayId);
   const localHz = caps?.localRefreshHz ?? 0;
   const remoteHz = remote?.refreshHz ?? 0;
+  const h264Hardware = caps?.h264Hardware ?? null;
   const h265Encoder = caps?.h265Encode ?? false;
 
   const chooseCodec = async (codec: 'auto' | 'h264' | 'h265') => {
@@ -90,6 +91,19 @@ export function Streaming() {
           ))}
         </div>
         <div className="border-t border-line/60">
+          <SettingRow
+            title="H.264 编码器"
+            description={
+              h264Hardware
+                ? `已检测到硬件编码器：${h264Hardware}`
+                : '未检测到硬件 H.264，主机将使用 OpenH264 CPU 编码'
+            }
+            control={
+              <Badge tone={h264Hardware ? 'ok' : 'neutral'}>
+                {h264Hardware ? 'GPU' : 'CPU'}
+              </Badge>
+            }
+          />
           <SettingRow
             title="H.265 编码器"
             description={h265Encoder ? '已检测到系统 Media Foundation HEVC 编码器' : '未检测到同步 HEVC 编码器，选择 H.265 会自动回退 H.264'}

@@ -72,6 +72,8 @@ message SessionAccepted {
   string codec = 1;
   uint32 fps = 2;
   uint32 bitrate_kbps = 3;
+  // "gpu" when the host selected a hardware H.264 MFT, otherwise "cpu".
+  string encoder = 4;
 }
 
 message SessionRejected {

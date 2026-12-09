@@ -71,6 +71,7 @@ pub fn get_codec_caps() -> CodecCapsDto {
         })
         .unwrap_or(60);
     CodecCapsDto {
+        h264_hardware: md_codec::h264_hw::encoder_name(),
         h265_encode: md_codec::hevc::available(),
         local_refresh_hz,
     }

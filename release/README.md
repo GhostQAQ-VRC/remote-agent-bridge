@@ -1,11 +1,11 @@
-# MeshDesk 0.3.4 — compiled binaries
+# MeshDesk 0.3.5 — compiled binaries
 
 | File | Purpose |
 |---|---|
-| `MeshDesk-0.3.4-windows-x64.exe` | Windows desktop client (remote desktop + SSH + MCP) |
-| `md-mcp-0.3.4-windows-x64.exe` | MCP stdio bridge for Claude Desktop / Cursor / Claude Code |
-| `md-server-0.3.4-windows-x64.exe` | Standalone signaling server |
-| `MeshDesk-0.3.4-windows-x64-full.zip` | Client + MCP bridge + bundled EasyTier sidecar |
+| `MeshDesk-0.3.5-windows-x64.exe` | Windows desktop client (remote desktop + SSH + MCP) |
+| `md-mcp-0.3.5-windows-x64.exe` | MCP stdio bridge for Claude Desktop / Cursor / Claude Code |
+| `md-server-0.3.5-windows-x64.exe` | Standalone signaling server |
+| `MeshDesk-0.3.5-windows-x64-full.zip` | Client + MCP bridge + signaling server + bundled EasyTier sidecar |
 
 Verify downloads with `SHA256SUMS.txt`.
 

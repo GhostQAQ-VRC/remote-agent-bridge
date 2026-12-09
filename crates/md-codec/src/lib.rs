@@ -6,6 +6,7 @@ use openh264::formats::YUVBuffer;
 use openh264::{OpenH264API, Timestamp};
 use rayon::prelude::*;
 
+pub mod h264_hw;
 pub mod hevc;
 pub use hevc::HevcEncoder;
 
@@ -114,6 +115,58 @@ pub fn bgra_to_i420(bgra: &[u8], stride: usize, width: usize, height: usize) -> 
             }
         });
 
+    out
+}
+
+/// Convert BGRA (top-down, stride bytes per row) into tightly packed NV12.
+/// Luma/chroma use BT.709 limited range, matching the VUI written by the
+/// hardware and software encoders.
+pub fn bgra_to_nv12(bgra: &[u8], stride: usize, width: usize, height: usize) -> Vec<u8> {
+    let w = width & !1;
+    let h = height & !1;
+    let y_size = w * h;
+    let mut out = vec![0u8; y_size + w * (h / 2)];
+    let (y_plane, uv_plane) = out.split_at_mut(y_size);
+
+    y_plane
+        .par_chunks_mut(w)
+        .enumerate()
+        .for_each(|(row, dst)| {
+            let src = &bgra[row * stride..row * stride + w * 4];
+            for (x, pixel) in dst.iter_mut().enumerate() {
+                let b = src[x * 4] as i32;
+                let g = src[x * 4 + 1] as i32;
+                let r = src[x * 4 + 2] as i32;
+                let y = ((47 * r + 157 * g + 16 * b + 128) >> 8) + 16;
+                *pixel = y.clamp(16, 235) as u8;
+            }
+        });
+
+    uv_plane
+        .par_chunks_mut(w)
+        .enumerate()
+        .for_each(|(row, dst)| {
+            let row0 = &bgra[(row * 2) * stride..];
+            let row1 = &bgra[(row * 2 + 1) * stride..];
+            for x in 0..w / 2 {
+                let x0 = x * 2 * 4;
+                let mut sum_b = 0i32;
+                let mut sum_g = 0i32;
+                let mut sum_r = 0i32;
+                for (src, off) in [(row0, x0), (row0, x0 + 4), (row1, x0), (row1, x0 + 4)] {
+                    sum_b += src[off] as i32;
+                    sum_g += src[off + 1] as i32;
+                    sum_r += src[off + 2] as i32;
+                }
+                let b = sum_b / 4;
+                let g = sum_g / 4;
+                let r = sum_r / 4;
+                let u = ((-26 * r - 87 * g + 112 * b + 128) >> 8) + 128;
+                let v = ((112 * r - 102 * g - 10 * b + 128) >> 8) + 128;
+                dst[x * 2] = u.clamp(16, 240) as u8;
+                dst[x * 2 + 1] = v.clamp(16, 240) as u8;
+            }
+        });
     out
 }
 
@@ -289,6 +342,18 @@ mod tests {
             (average as i32 - 128).abs() <= 8,
             "decoded mid-gray average is {average}"
         );
+    }
+
+    #[test]
+    fn nv12_conversion_size_and_midgray() {
+        let w = 8;
+        let h = 4;
+        let bgra = vec![128u8; w * h * 4];
+        let nv12 = bgra_to_nv12(&bgra, w * 4, w, h);
+        assert_eq!(nv12.len(), w * h * 3 / 2);
+        assert_eq!(nv12[0], 126);
+        assert_eq!(nv12[w * h], 128);
+        assert_eq!(nv12[w * h + 1], 128);
     }
 
     #[test]

@@ -463,13 +463,19 @@ async fn run_inner(
             }
         }
     };
-    let accepted_codec = match accepted.msg {
+    let (accepted_codec, accepted_encoder) = match accepted.msg {
         Some(pb::control::Msg::Accepted(accepted)) => {
-            if accepted.codec.eq_ignore_ascii_case("h265") {
+            let codec = if accepted.codec.eq_ignore_ascii_case("h265") {
                 "h265".to_string()
             } else {
                 "h264".to_string()
-            }
+            };
+            let encoder = if accepted.encoder.is_empty() {
+                "cpu".to_string()
+            } else {
+                accepted.encoder
+            };
+            (codec, encoder)
         }
         Some(pb::control::Msg::Rejected(rejected)) => {
             anyhow::bail!("主机拒绝会话：{}", rejected.reason)
@@ -493,6 +499,7 @@ async fn run_inner(
             } else {
                 "H.264".into()
             },
+            encoder: accepted_encoder.clone(),
             frames: 0,
         });
     });
