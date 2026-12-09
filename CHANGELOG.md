@@ -2,6 +2,29 @@
 
 All notable changes to MeshDesk. This project is pre-1.0; interfaces may change.
 
+## [0.3.7] — 2026-12-09
+
+### Fixed
+
+- **EasyTier 2.6 configuration schema**: MeshDesk was writing `network_name`, `network_secret`,
+  `peers` and most advanced switches as top-level keys. EasyTier 2.6 silently ignored them and
+  started on the default network with no relay peers, which is why the UI stayed at “等待” /
+  could not reach the target. The writer now emits:
+  - `[network_identity]` with network name/secret
+  - `[[peer]] uri = ...`
+  - `[flags]` with MTU, no-TUN, smoltcp, P2P and the other EasyTier 2.6 flags
+- Configured UDP peers now also get a TCP sibling entry. UDP 11010 is often filtered while the
+  relay accepts TCP on the same port; the core keeps whichever connection succeeds.
+- Diagnostics test the TCP sibling for `udp://` relay addresses and report both results.
+- “复制 easytier.toml” now copies the backend-generated 2.6 document instead of maintaining a
+  stale duplicate schema in the frontend.
+
+### Verified
+
+- Corrected config parses with bundled EasyTier 2.6.4 and connects to `us01.225284.xyz:11010`
+  over TCP in ~37 ms. The old config produced `network_name = "default"`, empty peers and no
+  connection. UDP 11010 still times out from the test network; TCP fallback is required there.
+
 ## [0.3.6] — 2026-12-09
 
 ### Changed

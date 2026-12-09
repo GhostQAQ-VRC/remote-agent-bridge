@@ -2,6 +2,7 @@ mod commands;
 mod controller;
 mod diagnose;
 mod dto;
+pub(crate) mod easytier_config;
 mod host;
 mod mcp_server;
 mod media;
@@ -77,6 +78,7 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             commands::get_state,
+            commands::get_easytier_toml,
             commands::get_codec_caps,
             commands::ssh_connect,
             commands::ssh_write,

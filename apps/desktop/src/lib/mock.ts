@@ -320,7 +320,7 @@ function baseSnapshot(): AppSnapshot {
     underlayRuntime: {
       easytier: { running: false, error: 'EasyTier sidecar not running' },
     },
-    version: '0.3.6 (dev)',
+    version: '0.3.7 (dev)',
     firstRun: false,
   };
 }
@@ -718,10 +718,18 @@ class MockBridge {
   async getCodecCaps(): Promise<{ h264Hardware: string | null; h265Encode: boolean; localRefreshHz: number }> {
     return { h264Hardware: 'Mock GPU', h265Encode: true, localRefreshHz: 144 };
   }
+  async getEasyTierToml(): Promise<string> {
+    return `instance_name = "meshdesk"
+[network_identity]
+network_name = "mock"
+network_secret = ""
+`;
+  }
+
   async checkUpdate(): Promise<UpdateInfo> {
     return {
-      current: '0.3.6',
-      latest: '0.3.6',
+      current: '0.3.7',
+      latest: '0.3.7',
       available: false,
       url: 'https://github.com/GhostQAQ-VRC/remote-agent-bridge/releases',
       notes: '',

@@ -59,6 +59,12 @@ pub async fn start_easytier_elevated(runtime: State<'_, Runtime>) -> Result<(), 
 }
 
 #[tauri::command]
+pub fn get_easytier_toml(runtime: State<'_, Runtime>) -> String {
+    let settings = runtime.settings();
+    crate::easytier_config::easytier_toml(&settings.underlays.easytier, &runtime.inner.data_dir)
+}
+
+#[tauri::command]
 pub fn get_codec_caps() -> CodecCapsDto {
     let local_refresh_hz = md_capture::list_displays()
         .ok()

@@ -203,10 +203,11 @@ async fn diagnose_easytier(cfg: &md_core::settings::EasyTierSettings) -> Underla
                 continue;
             };
             if scheme == "udp" {
+                steps.push(tcp_probe(host.clone(), port).await);
                 steps.push(step(
                     "中继 UDP",
                     "info",
-                    format!("{host}:{port} 使用 UDP，需 sidecar 实际握手才能确认"),
+                    format!("{host}:{port} 使用 UDP；MeshDesk 同时尝试同端口 TCP 作为回退"),
                     None,
                 ));
             } else {

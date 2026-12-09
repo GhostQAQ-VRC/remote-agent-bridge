@@ -60,8 +60,9 @@
 - **完整 EasyTier 参数**：主机名、网络名/密钥、子网代理 CIDR、26 项功能开关、VPN Portal、
   TCP/UDP/WG 监听（可增删）、TUN 名称、MTU、实例收包上限、网络白名单、自定义路由、
   SOCKS5、出口节点、监听映射、端口转发、访问控制，并可复制 easytier.toml
-- **内置 EasyTier sidecar**：随客户端打包 `easytier-core`，写入 TOML 并自动启动/停止；
-  诊断检查中继 DNS/TCP、进程、虚拟网卡与本地监听，状态显示运行中 / 待诊断 / 检查通过 / 有失败项
+- **内置 EasyTier sidecar**：随客户端打包 `easytier-core`，按 EasyTier 2.6 的
+  `[network_identity]` / `[[peer]]` / `[flags]` 结构写入 TOML 并自动启动/停止；`udp://` 中继
+  会自动补一个同端口 `tcp://` 回退；诊断检查 DNS/TCP、进程、虚拟网卡与本地监听
 - **N2N / FRP / 信令诊断**：外部 sidecar 未启动时不再显示模糊的“等待”，而是给出具体失败项
 - **MCP / AI 工具链**：内置 Streamable HTTP MCP 服务端（`/mcp`、Bearer Token）与
   `md-mcp.exe` stdio 桥接；12 个工具覆盖文件读写、命令、截图、鼠标键盘、剪贴板、进程；
@@ -243,7 +244,7 @@ crate 依赖：`apps/desktop` → `md-transport` / `md-capture` / `md-codec` / `
 - 仅 Windows 采集/注入；macOS/Linux 尚未实现（crate 已隔离平台代码）。
 - EasyTier core 已随客户端打包并自动启动；N2N / FRP 仍需要外部二进制。
   EasyTier 默认使用转发模式（`--no-tun`，免管理员），节点仍可被其他节点通过虚拟 IP 访问，
-但本机不能主动访问其他节点（可用端口转发/SOCKS5）。需要双向访问时可在设置中切换 TUN（可选，需管理员）。
+  但本机不能主动访问其他节点（可用端口转发/SOCKS5）。需要双向访问时可在设置中切换 TUN（可选，需管理员）。
   详见 [`docs/UNDERLAYS.md`](docs/UNDERLAYS.md)。
 - MCP 服务默认只监听回环地址；远端调用需要目标主机显式开启，且没有逐次人工确认。
   详见 [`docs/MCP.md`](docs/MCP.md)。

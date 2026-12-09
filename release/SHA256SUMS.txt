@@ -1,4 +1,4 @@
-3376a96bfdadce97d52213d754616506bc18a3bf2aacb1ffa014863a65d22b33 *MeshDesk-0.3.6-windows-x64.exe
-0f4edea92de9fda3d9c7e38c025749625e842a61cfb307023bc8aeb67f8abcc5 *md-mcp-0.3.6-windows-x64.exe
-07d8ee588c86fda3339d3227a5ed600726fe1f3b62958dd097d3b7e8cf495e98 *md-server-0.3.6-windows-x64.exe
-5b98739d00d50ca94bcfe0365ffae8a3e312270ec0528ee5b0a2f6ae70c7cf82 *MeshDesk-0.3.6-windows-x64-full.zip
+b003dd1dd5f0c1fe3d608f91e7345c15c1b57388191d2624f02caa09ed5e89ac *MeshDesk-0.3.7-windows-x64.exe
+df88d43335250763d14f6e01e575df95611d92220019263d4e543e5fc600d4e8 *md-mcp-0.3.7-windows-x64.exe
+a33809f668eeff6ecc6e843c364c1bde02d1e2f16fd2e0dce78e52c034bef80f *md-server-0.3.7-windows-x64.exe
+798c6193775ef53473835ab807bef65a28d1e82221c7cd31acc5a4f93c7d5721 *MeshDesk-0.3.7-windows-x64-full.zip

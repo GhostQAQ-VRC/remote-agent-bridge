@@ -49,6 +49,7 @@ export interface Bridge {
   setQuality(quality: string): Promise<void>;
   getVideoBridge(): Promise<{ url: string; token: string } | null>;
   getCodecCaps(): Promise<CodecCaps>;
+  getEasyTierToml(): Promise<string>;
   checkUpdate(): Promise<UpdateInfo>;
   openRelease(url: string): Promise<void>;
   sshConnect(opts: SshConnectOptions): Promise<string>;
@@ -182,6 +183,9 @@ class TauriBridge implements Bridge {
   }
   getCodecCaps(): Promise<CodecCaps> {
     return invoke('get_codec_caps');
+  }
+  getEasyTierToml(): Promise<string> {
+    return invoke('get_easytier_toml');
   }
   checkUpdate(): Promise<UpdateInfo> {
     return invoke('check_update');

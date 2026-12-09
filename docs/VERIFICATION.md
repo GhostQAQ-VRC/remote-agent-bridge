@@ -1,4 +1,4 @@
-# Verification Report — MeshDesk 0.3.6
+# Verification Report — MeshDesk 0.3.7
 
 Date: 2026-12-09
 Host: Windows 11 26200 (x64), 1920×1080 · WebView2 158.0.4370.61
@@ -10,7 +10,7 @@ Toolchains: rustc 1.100.1, Node 24.21.0, MSVC 14.44, Windows SDK 10.0.26100
 |---|---|
 | `cargo fmt --all -- --check` | pass |
 | `cargo clippy --workspace --all-targets -- -D warnings` | pass (0 warnings) |
-| `cargo test --workspace` | **29 passed**, 0 failed |
+| `cargo test --workspace` | **30 passed**, 0 failed |
 | `npm run build` (frontend) | pass, 847 kB JS / 93 kB CSS |
 | Release build (`tauri build --no-bundle`) | see §8 |
 
@@ -306,6 +306,46 @@ EasyTier now opens with a two-card **连接模式** selector:
   failures point at the EasyTier log, relay or port-forward configuration.
 - The generated TOML no longer emits `no_tun`; it is a CLI flag appended by MeshDesk.
 - `cargo test -p md-core` covers the forwarding default and the one-time legacy migration.
+
+## 8.2 EasyTier 2.6 config schema + relay self-check (0.3.7)
+
+Self-check on the current machine found that MeshDesk's generated TOML used the old flat shape:
+
+```toml
+network_name = "meshdesk-home"
+network_secret = "..."
+peers = ["udp://..."]
+```
+
+EasyTier 2.6.4 ignored those keys and logged `network_name = "default"`, an empty secret and **no
+peers**, so the node could never join the configured network. The writer now emits the 2.6 schema:
+
+```toml
+[network_identity]
+network_name = "meshdesk-home"
+network_secret = "..."
+
+[[peer]]
+uri = "udp://relay:11010"
+
+[[peer]]
+uri = "tcp://relay:11010"
+
+[flags]
+no_tun = true
+mtu = 1380
+# ...
+```
+
+- The configured UDP peer is expanded with a TCP sibling. On this network UDP `us01...:11010`
+  times out (the public server does not accept it), but TCP `us01...:11010` connects in ~37 ms.
+  EasyTier reports the relay as a direct peer and route.
+- `peer-center` shows only this node + the public relay; **no second MeshDesk node is online in
+  `meshdesk-home`**, so a target desktop cannot be reached until that device joins with the same
+  network name/secret (or is started).
+- Diagnostics now checks the TCP sibling for `udp://` peers and reports both transport results.
+- The generated TOML copied from the settings page comes from the backend writer, so the stale
+  frontend copy-schema is gone.
 
 ## 9. Review-driven fixes
 

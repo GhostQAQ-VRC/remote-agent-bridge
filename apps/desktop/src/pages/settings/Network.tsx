@@ -374,104 +374,14 @@ export function NetworkSettings() {
     }
   };
 
-  const copyEasyTierConfig = () => {
-    const peers = easy.peers.split(/[,\s]+/).filter(Boolean);
-    const listeners = easy.listeners.map(
-      (listener) => `${listener.protocol}://${listener.addr}:${listener.port}`,
-    );
-    const exitNodes = easy.exitNodes.split(/[,\s]+/).filter(Boolean);
-    const whitelist = easy.networkWhitelist.split(/[,\s]+/).filter(Boolean);
-    const mapped = easy.listenMapping.split(/[,\s]+/).filter(Boolean);
-    const forwards = easy.portForward
-      .split(/\r?\n|;/)
-      .map((line) => line.trim())
-      .filter(Boolean)
-      .flatMap((line) => {
-        const [proto, rest] = line.split('://');
-        if (!rest || !['tcp', 'udp'].includes(proto)) return [];
-        const [bind, dst] = rest.split('/');
-        if (!bind || !dst) return [];
-        return [
-          '',
-          '[[port_forward]]',
-          `proto = "${proto}"`,
-          `bind_addr = "${bind}"`,
-          `dst_addr = "${dst}"`,
-        ];
-      });
-    const lines = [
-      'instance_name = "meshdesk"',
-      `hostname = "${easy.hostname}"`,
-      `network_name = "${easy.networkName}"`,
-      `network_secret = "${easy.networkSecret}"`,
-      `ipv4 = "${easy.virtualIp}"`,
-      `peers = [${peers.map((peer) => `"${peer}"`).join(', ')}]`,
-      `listeners = [${listeners.map((listener) => `"${listener}"`).join(', ')}]`,
-      `mtu = ${easy.mtu}`,
-      ...(easy.tunName ? [`tun_name = "${easy.tunName}"`] : []),
-      ...(easy.subnetProxyCidr ? [`proxy_network = ["${easy.subnetProxyCidr}"]`] : []),
-      ...(mapped.length
-        ? [`mapped_listeners = [${mapped.map((listener) => `"${listener}"`).join(', ')}]`]
-        : []),
-      ...(exitNodes.length
-        ? [`exit_nodes = [${exitNodes.map((node) => `"${node}"`).join(', ')}]`]
-        : []),
-      ...(easy.socks5Enabled
-        ? [
-            `socks5_proxy = "socks5://${
-              easy.socks5Username ? `${easy.socks5Username}:${easy.socks5Password}@` : ''
-            }0.0.0.0:${easy.socks5Port}"`,
-          ]
-        : []),
-      ...(easy.networkWhitelistEnabled && whitelist.length
-        ? [
-            `relay_network_whitelist = [${whitelist
-              .map((network) => `"${network}"`)
-              .join(', ')}]`,
-          ]
-        : []),
-      ...(easy.customRoutesEnabled && easy.customRoutes
-        ? [`# manual_routes = ${JSON.stringify(easy.customRoutes)}`]
-        : []),
-      '',
-      `latency_first = ${easy.latencyFirst}`,
-      `use_smoltcp = ${easy.useSmoltcp}`,
-      `disable_ipv6 = ${easy.disableIpv6}`,
-      `auto_ipv6 = ${easy.autoIpv6}`,
-      `enable_kcp_proxy = ${easy.enableKcpProxy}`,
-      `disable_kcp_input = ${easy.disableKcpInput}`,
-      `enable_quic_proxy = ${easy.enableQuicProxy}`,
-      `disable_quic_input = ${easy.disableQuicInput}`,
-      `disable_p2p = ${easy.disableP2p}`,
-      `only_p2p = ${easy.onlyP2p}`,
-      `latency_p2p = ${easy.latencyP2p}`,
-      `use_physical_interface = ${easy.usePhysicalInterface}`,
-      `enable_exit_node = ${easy.enableExitNode}`,
-      `relay_all_peer_rpc = ${easy.relayAllPeerRpc}`,
-      `need_p2p = ${easy.needP2p}`,
-      `multi_thread = ${easy.multiThread}`,
-      `proxy_forward_by_system = ${easy.proxyForwardBySystem}`,
-      `disable_encryption = ${easy.disableEncryption}`,
-      `disable_tcp_hole_punching = ${easy.disableTcpHolePunching}`,
-      `udp_broadcast_relay = ${easy.udpBroadcastRelay}`,
-      `disable_upnp = ${easy.disableUpnp}`,
-      `disable_sym_hole_punching = ${easy.disableSymHolePunching}`,
-      `enable_magic_dns = ${easy.enableMagicDns}`,
-      `enable_private_mode = ${easy.enablePrivateMode}`,
-      `disable_udp_hole_punching = ${easy.disableUdpHolePunching}`,
-      ...(easy.accessControl ? [`# acl = ${JSON.stringify(easy.accessControl)}`] : []),
-      ...(easy.vpnPortalEnabled
-        ? [
-            '',
-            '[vpn_portal_config]',
-            `client_cidr = "${easy.vpnPortal || '10.14.14.0/24'}"`,
-            'wireguard_listen = "0.0.0.0:11013"',
-          ]
-        : []),
-      ...forwards,
-    ];
-    void navigator.clipboard.writeText(lines.join('\n'));
-    pushToast('ok', 'easytier 配置已复制');
+  const copyEasyTierConfig = async () => {
+    try {
+      const toml = await bridge.getEasyTierToml();
+      await navigator.clipboard.writeText(toml);
+      pushToast('ok', 'easytier 配置已复制（EasyTier 2.6 格式）');
+    } catch (err) {
+      pushToast('error', `复制失败：${String(err)}`);
+    }
   };
 
   const toggleHost = async (next: boolean) => {
@@ -667,7 +577,7 @@ export function NetworkSettings() {
                       placeholder="与对端一致"
                     />
                   </Field>
-                  <Field label="公网节点" className="col-span-2" hint="多个节点用逗号分隔">
+                  <Field label="公网节点" className="col-span-2" hint="多个节点用逗号分隔；UDP 被墙时自动尝试同端口 TCP">
                     <TextField
                       value={easy.peers}
                       onCommit={(v) => setUnderlay('easytier', { peers: v })}
@@ -1204,7 +1114,7 @@ export function NetworkSettings() {
                   variant="secondary"
                   icon={<Copy size={12} />}
                   className="shrink-0"
-                  onClick={copyEasyTierConfig}
+                  onClick={() => void copyEasyTierConfig()}
                 >
                   复制 easytier.toml
                 </Button>
