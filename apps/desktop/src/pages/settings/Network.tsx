@@ -262,6 +262,14 @@ export function NetworkSettings() {
     }
   };
 
+  const runWithoutTun = async () => {
+    await updateSettings({
+      underlays: { ...u, easytier: { ...u.easytier, noTun: true } } as Settings['underlays'],
+    });
+    pushToast('info', '已切换无 TUN 模式：不创建虚拟网卡，不会使用 ET IP 直连');
+    window.setTimeout(() => void runDiag('easytier'), 1800);
+  };
+
   const startElevated = async () => {
     setElevating(true);
     try {
@@ -277,7 +285,7 @@ export function NetworkSettings() {
 
   const diagStatus = (kind: string, enabled: boolean | undefined) => {
     if (!enabled) return '已停用';
-    if (kind === 'easytier' && underlayRuntime?.easytier.running) return '运行中';
+    if (kind === 'easytier' && underlayRuntime?.easytier.running) return u.easytier.noTun ? '运行中 · 无 TUN' : '运行中';
     if (kind === 'easytier' && underlayRuntime?.easytier.error) return '启动失败';
     const state = diag[kind];
     if (!state) return '待诊断';
@@ -373,18 +381,20 @@ export function NetworkSettings() {
     const whitelist = easy.networkWhitelist.split(/[,\s]+/).filter(Boolean);
     const mapped = easy.listenMapping.split(/[,\s]+/).filter(Boolean);
     const forwards = easy.portForward
-      .split(/\r?\n/)
+      .split(/\r?\n|;/)
       .map((line) => line.trim())
       .filter(Boolean)
       .flatMap((line) => {
-        const [bind, dst] = line.split(/->|=>/).map((part) => part.trim());
+        const [proto, rest] = line.split('://');
+        if (!rest || !['tcp', 'udp'].includes(proto)) return [];
+        const [bind, dst] = rest.split('/');
         if (!bind || !dst) return [];
         return [
           '',
           '[[port_forward]]',
+          `proto = "${proto}"`,
           `bind_addr = "${bind}"`,
           `dst_addr = "${dst}"`,
-          'socket_type = "tcp"',
         ];
       });
     const lines = [
@@ -1109,15 +1119,15 @@ export function NetworkSettings() {
                       value={easy.listenMapping}
                       onCommit={(v) => setUnderlay('easytier', { listenMapping: v })}
                       className="w-full"
-                      placeholder="tcp:21118->10.126.3.7:21118"
+                      placeholder="tcp://127.0.0.1:21118/10.126.3.7:21118"
                     />
                   </Field>
-                  <Field label="端口转发" className="col-span-2" hint="由 sidecar 执行，规则写在此处">
+                  <Field label="端口转发" className="col-span-2" hint="proto://本机绑定地址/虚拟网目标地址；无 TUN 时可用它主动访问">
                     <TextField
                       value={easy.portForward}
                       onCommit={(v) => setUnderlay('easytier', { portForward: v })}
                       className="w-full"
-                      placeholder="tcp:21118->10.126.3.7:21118"
+                      placeholder="tcp://127.0.0.1:21118/10.126.3.7:21118"
                     />
                   </Field>
                   <Field label="访问控制" className="col-span-2" hint="允许/拒绝的 CIDR 或对端">
@@ -1148,6 +1158,12 @@ export function NetworkSettings() {
                   复制 easytier.toml
                 </Button>
               </div>
+              {u.easytier.noTun && (
+                <SettingsNote icon={<Info size={10.5} />} tone="neutral">
+                  无 TUN 模式：本机不创建虚拟网卡，但仍可被其他节点通过虚拟 IP 访问；本机不能主动
+                  访问其他节点。需要反向主动连接时，请使用 TUN、端口转发或 SOCKS5。
+                </SettingsNote>
+              )}
               {underlayRuntime?.easytier.error && (
                 <div className="mt-2 flex items-start gap-2">
                   <div className="min-w-0 flex-1">
@@ -1163,6 +1179,14 @@ export function NetworkSettings() {
                     className="shrink-0"
                   >
                     管理员启动
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    onClick={() => void runWithoutTun()}
+                    className="shrink-0"
+                  >
+                    无 TUN 运行
                   </Button>
                 </div>
               )}

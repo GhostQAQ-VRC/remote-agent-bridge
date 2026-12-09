@@ -130,6 +130,12 @@ impl SidecarManager {
         let log_err = log.try_clone().map_err(|err| err.to_string())?;
         let mut cmd = Command::new(&binary);
         cmd.arg("-c").arg(&config);
+        if settings.no_tun {
+            cmd.arg("--no-tun");
+        }
+        if settings.use_smoltcp {
+            cmd.arg("--use-smoltcp");
+        }
         if let Some(dir) = binary.parent() {
             cmd.current_dir(dir);
         }
@@ -170,11 +176,13 @@ impl SidecarManager {
             .parent()
             .map(|dir| dir.display().to_string())
             .unwrap_or_default();
+        let extra = if settings.no_tun { ", '--no-tun'" } else { "" };
         let script = format!(
-            "Start-Process -FilePath '{}' -WorkingDirectory '{}' -ArgumentList @('-c','{}') -Verb RunAs -PassThru | Select-Object -ExpandProperty Id",
+            "Start-Process -FilePath '{}' -WorkingDirectory '{}' -ArgumentList @('-c','{}'{} ) -Verb RunAs -PassThru | Select-Object -ExpandProperty Id",
             binary.display(),
             working,
-            config.display()
+            config.display(),
+            extra
         );
         let output = Command::new("powershell")
             .args(["-NoProfile", "-Command", &script])
@@ -212,7 +220,7 @@ fn log_hint(path: &Path) -> Option<String> {
     let text = String::from_utf8_lossy(&data[data.len().saturating_sub(16 * 1024)..]).to_string();
     if text.contains("Failed to create adapter") || text.contains("tun device error") {
         return Some(
-            "EasyTier 无法创建 TUN 适配器：Windows 需要管理员权限运行一次以安装/启动 WinTun。请右键 MeshDesk（或 easytier-core）以管理员身份运行，或先以管理员身份运行 EasyTier GUI。"
+            "EasyTier 无法创建 TUN 适配器：可以点“管理员启动”安装/启动 WinTun，也可以切换“无 TUN 运行”（不使用虚拟 IP，适合中继/代理节点）。"
                 .into(),
         );
     }
@@ -326,7 +334,6 @@ pub fn easytier_toml(settings: &EasyTierSettings, data_dir: &Path) -> String {
             "use_physical_interface = {}",
             settings.use_physical_interface
         ),
-        format!("no_tun = {}", settings.no_tun),
         format!("enable_exit_node = {}", settings.enable_exit_node),
         format!("relay_all_peer_rpc = {}", settings.relay_all_peer_rpc),
         format!("need_p2p = {}", settings.need_p2p),
@@ -368,5 +375,23 @@ pub fn easytier_toml(settings: &EasyTierSettings, data_dir: &Path) -> String {
         "file_logger = {{ level = \"info\", dir = \"{}\", file = \"easytier\" }}",
         log_dir.display().to_string().replace('\\', "\\\\")
     ));
+    for rule in settings
+        .port_forward
+        .split(['\n', ';'])
+        .map(str::trim)
+        .filter(|rule| !rule.is_empty())
+    {
+        if let Some((proto, rest)) = rule.split_once("://") {
+            if let Some((bind, dst)) = rest.split_once('/') {
+                if matches!(proto, "tcp" | "udp") {
+                    lines.push(String::new());
+                    lines.push("[[port_forward]]".into());
+                    lines.push(format!("proto = \"{proto}\""));
+                    lines.push(format!("bind_addr = \"{bind}\""));
+                    lines.push(format!("dst_addr = \"{dst}\""));
+                }
+            }
+        }
+    }
     lines.join("\n") + "\n"
 }

@@ -890,11 +890,52 @@ fn resolve_candidates(runtime: &Runtime, request: &ConnectRequest) -> Vec<Candid
         }
         if settings.underlays.easytier.enabled {
             let ip = device_code::easytier_ip_for_code(&code);
-            candidates.push(CandidateDto::new(
-                "easytier",
-                "EasyTier",
-                Some(format!("{ip}:{}", settings.port)),
-            ));
+            if !settings.underlays.easytier.no_tun {
+                candidates.push(CandidateDto::new(
+                    "easytier",
+                    "EasyTier",
+                    Some(format!("{ip}:{}", settings.port)),
+                ));
+            } else {
+                // no-TUN nodes cannot initiate overlay traffic. A port-forward
+                // rule (tcp://127.0.0.1:port/<target virtual ip>:port) can
+                // provide a local bootstrap path to the target.
+                let dst_suffix = format!("{ip}:{}", settings.port);
+                for line in settings
+                    .underlays
+                    .easytier
+                    .port_forward
+                    .split(['\n', ';'])
+                    .map(str::trim)
+                {
+                    let Some((proto, rest)) = line.split_once("://") else {
+                        continue;
+                    };
+                    let Some((bind, dst)) = rest.split_once('/') else {
+                        continue;
+                    };
+                    if proto == "tcp" && dst == dst_suffix {
+                        let addr = if bind.starts_with("0.0.0.0:") {
+                            format!(
+                                "127.0.0.1:{}",
+                                bind.rsplit_once(':').map(|x| x.1).unwrap_or("0")
+                            )
+                        } else if bind.starts_with("[::]:") {
+                            format!(
+                                "[::1]:{}",
+                                bind.rsplit_once(':').map(|x| x.1).unwrap_or("0")
+                            )
+                        } else {
+                            bind.to_string()
+                        };
+                        candidates.push(CandidateDto::new(
+                            "easytier",
+                            "EasyTier 端口转发",
+                            Some(addr),
+                        ));
+                    }
+                }
+            }
         }
         if settings.underlays.n2n.enabled {
             let ip = device_code::n2n_ip_for_code(&code);

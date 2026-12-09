@@ -1,4 +1,4 @@
-# Verification Report — MeshDesk 0.3.2
+# Verification Report — MeshDesk 0.3.3
 
 Date: 2026-12-08
 Host: Windows 11 26200 (x64), 1920×1080 · WebView2 158.0.4370.61

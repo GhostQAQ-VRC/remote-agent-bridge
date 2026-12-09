@@ -2,6 +2,19 @@
 
 All notable changes to MeshDesk. This project is pre-1.0; interfaces may change.
 
+## [0.3.3] — 2026-12-09
+
+### Fixed
+
+- EasyTier **no-TUN mode** now works: `--no-tun` and `--use-smoltcp` are passed as runtime CLI
+  flags (they are not TOML fields). The bundled core stays running without administrator rights.
+- Diagnostics correctly describe no-TUN semantics: the machine can still be reached through its
+  virtual IP, but cannot initiate access to other nodes.
+- UI adds “无 TUN 运行” next to the UAC admin action and explains the trade-off.
+- Controller port-forward parsing: with no-TUN, `tcp://127.0.0.1:<port>/<target virtual ip>:<port>`
+  is used as an EasyTier bootstrap candidate. Generated TOML now emits the documented
+  `[[port_forward]]` table (`proto`, `bind_addr`, `dst_addr`).
+
 ## [0.3.2] — 2026-12-08
 
 ### Added

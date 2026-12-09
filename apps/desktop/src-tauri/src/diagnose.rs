@@ -218,7 +218,16 @@ async fn diagnose_easytier(cfg: &md_core::settings::EasyTierSettings) -> Underla
         &["easytier-core.exe", "easytier.exe", "easytier-gui.exe"],
         "内置 core 可能启动失败；查看 logs/easytier.log",
     ));
-    steps.push(virtual_ip_present(&cfg.virtual_ip));
+    if cfg.no_tun {
+        steps.push(step(
+            "虚拟网卡",
+            "info",
+            "无 TUN 模式：本机不创建虚拟网卡，但其他节点仍可通过虚拟 IP 访问本机；本机不能主动发起访问",
+            None,
+        ));
+    } else {
+        steps.push(virtual_ip_present(&cfg.virtual_ip));
+    }
     finish("easytier", steps)
 }
 
