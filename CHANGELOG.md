@@ -2,6 +2,20 @@
 
 All notable changes to MeshDesk. This project is pre-1.0; interfaces may change.
 
+## [0.3.4] — 2026-12-09
+
+### Changed
+
+- TUN is now an explicit top-level switch (“使用 TUN 虚拟网卡”) in the EasyTier panel, not a
+  buried feature toggle or a one-off command button.
+- The panel shows the exact sidecar launch arguments MeshDesk generates
+  (`easytier-core -c easytier.toml [--no-tun] [--use-smoltcp]`), clarifying that users never type
+  a command themselves.
+- The temporary “无 TUN 运行” shortcut button was removed; turning the switch off persists the
+  no-TUN mode and restarts the sidecar automatically.
+- Generated TOML now places `[[port_forward]]` tables after scalar keys/file_logger, matching
+  EasyTier's documented schema.
+
 ## [0.3.3] — 2026-12-09
 
 ### Fixed

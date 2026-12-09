@@ -319,7 +319,7 @@ function baseSnapshot(): AppSnapshot {
     underlayRuntime: {
       easytier: { running: false, error: 'EasyTier sidecar not running' },
     },
-    version: '0.3.3 (dev)',
+    version: '0.3.4 (dev)',
     firstRun: false,
   };
 }
@@ -719,8 +719,8 @@ class MockBridge {
   }
   async checkUpdate(): Promise<UpdateInfo> {
     return {
-      current: '0.3.3',
-      latest: '0.3.3',
+      current: '0.3.4',
+      latest: '0.3.4',
       available: false,
       url: 'https://github.com/GhostQAQ-VRC/remote-agent-bridge/releases',
       notes: '',

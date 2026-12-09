@@ -262,14 +262,6 @@ export function NetworkSettings() {
     }
   };
 
-  const runWithoutTun = async () => {
-    await updateSettings({
-      underlays: { ...u, easytier: { ...u.easytier, noTun: true } } as Settings['underlays'],
-    });
-    pushToast('info', '已切换无 TUN 模式：不创建虚拟网卡，不会使用 ET IP 直连');
-    window.setTimeout(() => void runDiag('easytier'), 1800);
-  };
-
   const startElevated = async () => {
     setElevating(true);
     try {
@@ -585,6 +577,24 @@ export function NetworkSettings() {
             onExpand={() => toggleExpand('easytier')}
           >
             <div className="space-y-4">
+              <div className="rounded-[9px] border border-line/70 bg-surface/55 px-3 py-2.5">
+                <div className="flex items-center justify-between gap-3">
+                  <div className="min-w-0">
+                    <div className="text-[11px] font-medium text-ink-2">使用 TUN 虚拟网卡</div>
+                    <div className="mt-0.5 text-[9.5px] leading-relaxed text-ink-4">
+                      关闭后以 --no-tun 启动（免管理员）；本机仍可被访问，但不能主动访问其他节点。
+                    </div>
+                  </div>
+                  <Switch
+                    checked={!Boolean(easy.noTun)}
+                    onChange={(value) => toggleEasy('noTun', !value)}
+                    ariaLabel="使用 TUN 虚拟网卡"
+                  />
+                </div>
+                <div className="mt-2 truncate rounded-[6px] bg-inset/60 px-2 py-1 font-mono text-[8.5px] text-ink-4">
+                  easytier-core -c easytier.toml{easy.noTun ? ' --no-tun' : ''}{easy.useSmoltcp ? ' --use-smoltcp' : ''}
+                </div>
+              </div>
               <div>
                 <div className="eyebrow mb-2">网络</div>
                 <div className="grid grid-cols-2 gap-3">
@@ -859,17 +869,6 @@ export function NetworkSettings() {
                       size="sm"
                       checked={Boolean(easy.usePhysicalInterface)}
                       onChange={(value) => toggleEasy('usePhysicalInterface', value)}
-                    />
-                  </label>
-                  <label
-                    key="noTun"
-                    className="flex items-center justify-between gap-2 rounded-[7px] border border-line/50 bg-surface/50 px-2 py-[5px]"
-                  >
-                    <span className="text-[10px] leading-tight text-ink-3">无 TUN 模式</span>
-                    <Switch
-                      size="sm"
-                      checked={Boolean(easy.noTun)}
-                      onChange={(value) => toggleEasy('noTun', value)}
                     />
                   </label>
                   <label
@@ -1169,6 +1168,7 @@ export function NetworkSettings() {
                   <div className="min-w-0 flex-1">
                     <SettingsNote icon={<Zap size={10.5} />} tone="warn">
                       {underlayRuntime.easytier.error}
+                      <br />也可以关闭上方的“使用 TUN 虚拟网卡”，以 --no-tun 免管理员运行。
                     </SettingsNote>
                   </div>
                   <Button
@@ -1180,14 +1180,7 @@ export function NetworkSettings() {
                   >
                     管理员启动
                   </Button>
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    onClick={() => void runWithoutTun()}
-                    className="shrink-0"
-                  >
-                    无 TUN 运行
-                  </Button>
+
                 </div>
               )}
               <UnderlayDiagnostics
