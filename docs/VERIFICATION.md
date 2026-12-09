@@ -1,4 +1,4 @@
-# Verification Report — MeshDesk 0.3.5
+# Verification Report — MeshDesk 0.3.6
 
 Date: 2026-12-09
 Host: Windows 11 26200 (x64), 1920×1080 · WebView2 158.0.4370.61
@@ -10,8 +10,8 @@ Toolchains: rustc 1.100.1, Node 24.21.0, MSVC 14.44, Windows SDK 10.0.26100
 |---|---|
 | `cargo fmt --all -- --check` | pass |
 | `cargo clippy --workspace --all-targets -- -D warnings` | pass (0 warnings) |
-| `cargo test --workspace` | **27 passed**, 0 failed |
-| `npm run build` (frontend) | pass, 845 kB JS / 93 kB CSS |
+| `cargo test --workspace` | **29 passed**, 0 failed |
+| `npm run build` (frontend) | pass, 847 kB JS / 93 kB CSS |
 | Release build (`tauri build --no-bundle`) | see §8 |
 
 Unit coverage includes framing bounds, media header, Base32 device codes + checksum,
@@ -290,6 +290,22 @@ observed. A final fresh-profile launch loaded the embedded onboarding page from
 `http://tauri.localhost/` (no dev server) without errors. The standalone signaling server release binary is 2.95 MB; `md-mcp.exe` is 0.74 MB.
 The NSIS installer is configured in `tauri.conf.json` but was not produced in this
 environment.
+
+## 8.1 EasyTier mode selection (0.3.6)
+
+EasyTier now opens with a two-card **连接模式** selector:
+
+| Mode | Command | Administrator |
+|---|---|---|
+| 转发模式 (default) | `easytier-core -c easytier.toml --no-tun` | no |
+| TUN 虚拟网卡 (optional) | `easytier-core -c easytier.toml` | first WinTun creation needs UAC |
+
+- `EasyTierSettings` records `tunChoiceMade`; old `state.json` files without the marker are migrated
+  once to forwarding, so an upgrade does not immediately trigger the UAC prompt.
+- The `管理员启动` button is only rendered in TUN mode (or a TUN startup failure). Forwarding-mode
+  failures point at the EasyTier log, relay or port-forward configuration.
+- The generated TOML no longer emits `no_tun`; it is a CLI flag appended by MeshDesk.
+- `cargo test -p md-core` covers the forwarding default and the one-time legacy migration.
 
 ## 9. Review-driven fixes
 

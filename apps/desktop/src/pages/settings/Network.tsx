@@ -277,7 +277,7 @@ export function NetworkSettings() {
 
   const diagStatus = (kind: string, enabled: boolean | undefined) => {
     if (!enabled) return '已停用';
-    if (kind === 'easytier' && underlayRuntime?.easytier.running) return u.easytier.noTun ? '运行中 · 无 TUN' : '运行中';
+    if (kind === 'easytier' && underlayRuntime?.easytier.running) return u.easytier.noTun ? '运行中 · 转发' : '运行中 · TUN';
     if (kind === 'easytier' && underlayRuntime?.easytier.error) return '启动失败';
     const state = diag[kind];
     if (!state) return '待诊断';
@@ -364,6 +364,16 @@ export function NetworkSettings() {
     setUnderlay('easytier', { [key]: value } as Partial<Settings['underlays']['easytier']>);
   };
 
+  const chooseEasyMode = (mode: 'forward' | 'tun') => {
+    setUnderlay('easytier', {
+      noTun: mode === 'forward',
+      tunChoiceMade: true,
+    });
+    if (mode === 'tun') {
+      pushToast('info', '已选择 TUN 模式；首次创建虚拟网卡需要管理员权限');
+    }
+  };
+
   const copyEasyTierConfig = () => {
     const peers = easy.peers.split(/[,\s]+/).filter(Boolean);
     const listeners = easy.listeners.map(
@@ -436,7 +446,6 @@ export function NetworkSettings() {
       `only_p2p = ${easy.onlyP2p}`,
       `latency_p2p = ${easy.latencyP2p}`,
       `use_physical_interface = ${easy.usePhysicalInterface}`,
-      `no_tun = ${easy.noTun}`,
       `enable_exit_node = ${easy.enableExitNode}`,
       `relay_all_peer_rpc = ${easy.relayAllPeerRpc}`,
       `need_p2p = ${easy.needP2p}`,
@@ -564,7 +573,7 @@ export function NetworkSettings() {
             priority={4}
             icon={<Network size={14} />}
             title="EasyTier"
-            description="sidecar 虚拟局域网 · 完整高级设置（EasyTier 对齐）"
+            description={`sidecar 虚拟局域网 · ${easy.noTun ? '转发模式 · 免管理员' : 'TUN 模式 · 需管理员'} · 完整高级设置`}
             enabled={u.easytier.enabled}
             onToggle={(v) => {
               setUnderlay('easytier', { enabled: v });
@@ -577,22 +586,65 @@ export function NetworkSettings() {
             onExpand={() => toggleExpand('easytier')}
           >
             <div className="space-y-4">
-              <div className="rounded-[9px] border border-line/70 bg-surface/55 px-3 py-2.5">
-                <div className="flex items-center justify-between gap-3">
+              <div className="rounded-[10px] border border-line/70 bg-surface/55 p-3">
+                <div className="flex items-start justify-between gap-3">
                   <div className="min-w-0">
-                    <div className="text-[11px] font-medium text-ink-2">使用 TUN 虚拟网卡</div>
+                    <div className="text-[11px] font-medium text-ink-2">连接模式</div>
                     <div className="mt-0.5 text-[9.5px] leading-relaxed text-ink-4">
-                      关闭后以 --no-tun 启动（免管理员）；本机仍可被访问，但不能主动访问其他节点。
+                      默认使用转发模式，不创建虚拟网卡、不需要管理员权限。TUN 是可选增强。
                     </div>
                   </div>
-                  <Switch
-                    checked={!Boolean(easy.noTun)}
-                    onChange={(value) => toggleEasy('noTun', !value)}
-                    ariaLabel="使用 TUN 虚拟网卡"
-                  />
+                  <Badge tone={easy.noTun ? 'ok' : 'warn'}>
+                    {easy.noTun ? '默认' : '可选'}
+                  </Badge>
+                </div>
+                <div className="mt-3 grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => chooseEasyMode('forward')}
+                    className={cn(
+                      'rounded-[9px] border px-3 py-2.5 text-left transition-all',
+                      easy.noTun
+                        ? 'border-accent/60 bg-accent-soft/25 shadow-[0_0_0_1px_color-mix(in_oklab,var(--accent)_45%,transparent)]'
+                        : 'border-line hover:border-line-2 hover:bg-surface-2/40',
+                    )}
+                  >
+                    <div className="flex items-center gap-2">
+                      <ArrowLeftRight size={13} className="text-accent" />
+                      <span className="text-[11.5px] font-medium text-ink">转发模式</span>
+                      <span className="ml-auto text-[9px] text-ok">推荐</span>
+                    </div>
+                    <div className="mt-1 text-[9.5px] leading-relaxed text-ink-4">
+                      --no-tun · 免管理员 · 默认可被访问
+                    </div>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => chooseEasyMode('tun')}
+                    className={cn(
+                      'rounded-[9px] border px-3 py-2.5 text-left transition-all',
+                      !easy.noTun
+                        ? 'border-accent/60 bg-accent-soft/25 shadow-[0_0_0_1px_color-mix(in_oklab,var(--accent)_45%,transparent)]'
+                        : 'border-line hover:border-line-2 hover:bg-surface-2/40',
+                    )}
+                  >
+                    <div className="flex items-center gap-2">
+                      <Network size={13} className="text-ink-3" />
+                      <span className="text-[11.5px] font-medium text-ink">TUN 虚拟网卡</span>
+                      <span className="ml-auto text-[9px] text-warn">需管理员</span>
+                    </div>
+                    <div className="mt-1 text-[9.5px] leading-relaxed text-ink-4">
+                      双向虚拟 IP · 首次需 UAC 创建 WinTun
+                    </div>
+                  </button>
                 </div>
                 <div className="mt-2 truncate rounded-[6px] bg-inset/60 px-2 py-1 font-mono text-[8.5px] text-ink-4">
                   easytier-core -c easytier.toml{easy.noTun ? ' --no-tun' : ''}{easy.useSmoltcp ? ' --use-smoltcp' : ''}
+                </div>
+                <div className="mt-2 text-[9.5px] leading-relaxed text-ink-4">
+                  {easy.noTun
+                    ? '转发模式不会弹出 UAC；其他节点仍可通过虚拟 IP 访问本机。需要本机主动访问其他节点时，再切换 TUN 或配置端口转发/SOCKS5。'
+                    : 'TUN 模式首次需要管理员权限创建 WinTun；不需要时可随时切回转发模式。'}
                 </div>
               </div>
               <div>
@@ -1159,8 +1211,8 @@ export function NetworkSettings() {
               </div>
               {u.easytier.noTun && (
                 <SettingsNote icon={<Info size={10.5} />} tone="neutral">
-                  无 TUN 模式：本机不创建虚拟网卡，但仍可被其他节点通过虚拟 IP 访问；本机不能主动
-                  访问其他节点。需要反向主动连接时，请使用 TUN、端口转发或 SOCKS5。
+                  转发模式：本机不创建虚拟网卡，也不会请求管理员权限；其他节点仍可通过虚拟 IP
+                  访问本机。本机不能主动访问其他节点，需要反向连接时请切换 TUN、端口转发或 SOCKS5。
                 </SettingsNote>
               )}
               {underlayRuntime?.easytier.error && (
@@ -1168,18 +1220,23 @@ export function NetworkSettings() {
                   <div className="min-w-0 flex-1">
                     <SettingsNote icon={<Zap size={10.5} />} tone="warn">
                       {underlayRuntime.easytier.error}
-                      <br />也可以关闭上方的“使用 TUN 虚拟网卡”，以 --no-tun 免管理员运行。
+                      <br />
+                      {easy.noTun
+                        ? '当前是转发模式，不会请求管理员权限；请检查 EasyTier 日志或中继节点。'
+                        : 'TUN 模式需要管理员权限；也可以切回转发模式，以 --no-tun 免管理员运行。'}
                     </SettingsNote>
                   </div>
-                  <Button
-                    size="sm"
-                    variant="secondary"
-                    loading={elevating}
-                    onClick={() => void startElevated()}
-                    className="shrink-0"
-                  >
-                    管理员启动
-                  </Button>
+                  {!easy.noTun && (
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      loading={elevating}
+                      onClick={() => void startElevated()}
+                      className="shrink-0"
+                    >
+                      管理员启动
+                    </Button>
+                  )}
 
                 </div>
               )}

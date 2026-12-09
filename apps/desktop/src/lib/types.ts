@@ -122,6 +122,7 @@ export interface UnderlaySettings {
     latencyP2p: boolean;
     usePhysicalInterface: boolean;
     noTun: boolean;
+    tunChoiceMade: boolean;
     enableExitNode: boolean;
     relayAllPeerRpc: boolean;
     needP2p: boolean;

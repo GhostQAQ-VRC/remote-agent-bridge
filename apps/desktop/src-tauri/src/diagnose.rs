@@ -222,7 +222,7 @@ async fn diagnose_easytier(cfg: &md_core::settings::EasyTierSettings) -> Underla
         steps.push(step(
             "虚拟网卡",
             "info",
-            "无 TUN 模式：本机不创建虚拟网卡，但其他节点仍可通过虚拟 IP 访问本机；本机不能主动发起访问",
+            "转发模式（无 TUN）：默认免管理员，不创建虚拟网卡；其他节点仍可通过虚拟 IP 访问本机，但本机不能主动发起访问",
             None,
         ));
     } else {

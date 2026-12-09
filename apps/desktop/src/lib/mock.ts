@@ -91,7 +91,8 @@ const defaultSettings: Settings = {
       onlyP2p: false,
       latencyP2p: false,
       usePhysicalInterface: false,
-      noTun: false,
+      noTun: true,
+      tunChoiceMade: true,
       enableExitNode: false,
       relayAllPeerRpc: false,
       needP2p: false,
@@ -319,7 +320,7 @@ function baseSnapshot(): AppSnapshot {
     underlayRuntime: {
       easytier: { running: false, error: 'EasyTier sidecar not running' },
     },
-    version: '0.3.5 (dev)',
+    version: '0.3.6 (dev)',
     firstRun: false,
   };
 }
@@ -719,8 +720,8 @@ class MockBridge {
   }
   async checkUpdate(): Promise<UpdateInfo> {
     return {
-      current: '0.3.5',
-      latest: '0.3.5',
+      current: '0.3.6',
+      latest: '0.3.6',
       available: false,
       url: 'https://github.com/GhostQAQ-VRC/remote-agent-bridge/releases',
       notes: '',

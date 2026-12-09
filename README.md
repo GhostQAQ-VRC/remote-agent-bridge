@@ -242,8 +242,8 @@ crate 依赖：`apps/desktop` → `md-transport` / `md-capture` / `md-codec` / `
 
 - 仅 Windows 采集/注入；macOS/Linux 尚未实现（crate 已隔离平台代码）。
 - EasyTier core 已随客户端打包并自动启动；N2N / FRP 仍需要外部二进制。
-  TUN 是可选项：没有管理员权限时可切“无 TUN 运行”，节点仍可被其他节点通过虚拟 IP 访问，
-但本机不能主动访问其他节点（可用端口转发/SOCKS5）。需要双向访问时再以管理员启动 TUN。
+  EasyTier 默认使用转发模式（`--no-tun`，免管理员），节点仍可被其他节点通过虚拟 IP 访问，
+但本机不能主动访问其他节点（可用端口转发/SOCKS5）。需要双向访问时可在设置中切换 TUN（可选，需管理员）。
   详见 [`docs/UNDERLAYS.md`](docs/UNDERLAYS.md)。
 - MCP 服务默认只监听回环地址；远端调用需要目标主机显式开启，且没有逐次人工确认。
   详见 [`docs/MCP.md`](docs/MCP.md)。

@@ -220,7 +220,7 @@ fn log_hint(path: &Path) -> Option<String> {
     let text = String::from_utf8_lossy(&data[data.len().saturating_sub(16 * 1024)..]).to_string();
     if text.contains("Failed to create adapter") || text.contains("tun device error") {
         return Some(
-            "EasyTier 无法创建 TUN 适配器：可以点“管理员启动”安装/启动 WinTun，也可以切换“无 TUN 运行”（不使用虚拟 IP，适合中继/代理节点）。"
+            "EasyTier 无法创建 TUN 适配器：请切回“转发模式”（--no-tun，免管理员），或在 TUN 模式下点“管理员启动”安装/启动 WinTun。"
                 .into(),
         );
     }

@@ -25,7 +25,5 @@ MeshDesk **内置 EasyTier v2.6.4 Windows sidecar**：启用 EasyTier 后，客�
 - `easytier-gui.exe` 正在运行但虚拟 IP 不符：GUI 使用的是另一套网络/IP，需要让两端使用同一
   network name、secret 和派生 IP。
 
-TUN 不是必选项。没有管理员权限时切换“无 TUN 运行”，`easytier-core` 会继续运行并参与组网：
-其他节点仍可通过它的虚拟 IP 访问它，但它不能主动访问其他节点。需要主动连接时使用 TUN、
-端口转发或 SOCKS5。Windows 首次创建 WinTun 适配器需要管理员权限，可点击“管理员启动”走 UAC。
+默认使用转发模式（`--no-tun`，免管理员），`easytier-core` 会继续运行并参与组网；TUN 是需要管理员权限的可选项。转发模式下其他节点仍可通过虚拟 IP 访问本机，但本机不能主动访问其他节点；需要主动连接时使用 TUN、端口转发或 SOCKS5。Windows 首次创建 WinTun 适配器需要管理员权限，在 TUN 模式下可点击“管理员启动”走 UAC。
 N2N / FRP 的二进制托管尚未包含。

@@ -415,6 +415,9 @@ impl Runtime {
 
     pub fn start_easytier_elevated(&self) -> anyhow::Result<()> {
         let settings = self.settings();
+        if settings.underlays.easytier.no_tun {
+            anyhow::bail!("当前是转发模式，不需要管理员启动；请先切换到 TUN 模式");
+        }
         self.inner
             .sidecar
             .start_elevated(&settings.underlays.easytier, &self.inner.data_dir)

@@ -72,6 +72,11 @@ pub struct EasyTierSettings {
     pub latency_p2p: bool,
     pub use_physical_interface: bool,
     pub no_tun: bool,
+    /// True once the user (or the 0.3.5 migration) has chosen a mode. Older
+    /// settings lacked this marker and were TUN-first; migrate them to the
+    /// administrator-free forwarding mode exactly once.
+    #[serde(default)]
+    pub tun_choice_made: bool,
     pub enable_exit_node: bool,
     pub relay_all_peer_rpc: bool,
     pub need_p2p: bool,
@@ -143,7 +148,8 @@ impl Default for EasyTierSettings {
             only_p2p: false,
             latency_p2p: false,
             use_physical_interface: false,
-            no_tun: false,
+            no_tun: true,
+            tun_choice_made: true,
             enable_exit_node: false,
             relay_all_peer_rpc: false,
             need_p2p: false,
@@ -441,7 +447,17 @@ impl Persisted {
         let path = state_path(dir);
         match std::fs::read_to_string(&path) {
             Ok(raw) => match serde_json::from_str::<Persisted>(&raw) {
-                Ok(state) => state,
+                Ok(mut state) => {
+                    if !state.settings.underlays.easytier.tun_choice_made {
+                        // 0.3.6 switches the default to forwarding (no TUN,
+                        // no administrator prompt). Existing settings get
+                        // migrated once; the explicit TUN choice remains
+                        // available and is persisted afterwards.
+                        state.settings.underlays.easytier.no_tun = true;
+                        state.settings.underlays.easytier.tun_choice_made = true;
+                    }
+                    state
+                }
                 Err(err) => {
                     tracing::warn!(%err, "state.json is corrupt; starting with defaults");
                     let _ = std::fs::rename(&path, dir.join("state.corrupt.json"));
@@ -484,4 +500,40 @@ pub fn upsert_device(devices: &mut Vec<DeviceRecord>, record: DeviceRecord) {
         devices.push(record);
     }
     devices.sort_by_key(|device| std::cmp::Reverse(device.last_seen_at));
+}
+
+#[cfg(test)]
+mod forwarding_default_tests {
+    use super::*;
+
+    #[test]
+    fn easy_tier_defaults_to_forwarding() {
+        let settings = EasyTierSettings::default();
+        assert!(
+            settings.no_tun,
+            "EasyTier should default to forwarding mode"
+        );
+        assert!(settings.tun_choice_made);
+    }
+
+    #[test]
+    fn legacy_state_migrates_once_to_forwarding() {
+        let dir = std::env::temp_dir().join(format!(
+            "meshdesk-settings-migration-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut state = Persisted::default();
+        state.settings.underlays.easytier.no_tun = false;
+        state.settings.underlays.easytier.tun_choice_made = false;
+        std::fs::write(dir.join("state.json"), serde_json::to_vec(&state).unwrap()).unwrap();
+        let loaded = Persisted::load(&dir);
+        assert!(loaded.settings.underlays.easytier.no_tun);
+        assert!(loaded.settings.underlays.easytier.tun_choice_made);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

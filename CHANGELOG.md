@@ -2,6 +2,20 @@
 
 All notable changes to MeshDesk. This project is pre-1.0; interfaces may change.
 
+## [0.3.6] — 2026-12-09
+
+### Changed
+
+- EasyTier now shows an explicit two-option **连接模式** selector instead of a buried TUN toggle:
+  - **转发模式** is the default: `--no-tun`, no administrator prompt, and the sidecar starts normally.
+  - **TUN 虚拟网卡** is an optional switch for bidirectional virtual-IP access; it needs WinTun/UAC.
+- Existing settings without a recorded mode are migrated once to forwarding, so upgrading no longer
+  triggers the “管理员启动” prompt on startup. Choosing TUN afterwards is persisted.
+- The “管理员启动” action is only shown in TUN mode / TUN failures; forwarding errors now point at
+  the EasyTier log, relay or port-forward configuration instead of asking for UAC.
+- The generated TOML no longer includes `no_tun` (it is a CLI flag); the UI shows the exact
+  `easytier-core -c easytier.toml --no-tun` command that MeshDesk runs.
+
 ## [0.3.5] — 2026-12-09
 
 ### Fixed
