@@ -11,7 +11,7 @@
 | 项目 | 值 |
 |---|---|
 | 远程仓库 | `https://github.com/GhostQAQ-VRC/remote-agent-bridge` |
-| 远程 main（0.3.9） | `0a62ac1003576d6e419fd5527cae7f0b74cbd375` |
+| 0.3.9 发布提交（tag 指向） | `0a62ac1003576d6e419fd5527cae7f0b74cbd375` |
 | 当前 tag | `v0.3.9` |
 | Release | https://github.com/GhostQAQ-VRC/remote-agent-bridge/releases/tag/v0.3.9 |
 | Release id | `476100107` |
@@ -25,8 +25,8 @@
 
 ### Git 注意
 
-- 0.3.9 已将本地提交重放到远程 `f559055` 之上，普通 `git push origin main` 成功；远程 `main` 以
-  `0a62ac1` 为准。
+- 0.3.9 已将本地提交重放到远程 `f559055` 之上，普通 `git push origin main` 成功；发布提交
+  `0a62ac1` 是 tag `v0.3.9` 指向的 commit，后续文档提交继续追加在 `main` 上。
 - `git fetch` / `git push` 本次均可用，不再需要 GitHub REST API 创建 blob/tree/commit/ref。
 - 不要 force push。
 - 发布资产通过 `uploads.github.com` 上传；四个资产的 `sha256` digest 与本地 `release/SHA256SUMS.txt`
