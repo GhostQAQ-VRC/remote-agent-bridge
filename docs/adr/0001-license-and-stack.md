@@ -24,8 +24,10 @@ Flutter would require a multi-GB SDK and the reference Flutter remote page is AG
 1. **License: A2 clean-room.** No RustDesk code, assets, message definitions or protocol
    constants were copied. Behavior was studied only from the reference source. All protocol,
    crypto, capture, input and UI code in this repository is original. Dependencies are
-   permissive (MIT/Apache/BSD) except the optional sidecars (not bundled).
-   This keeps the path open for a closed-source product, subject to legal review.
+   permissive (MIT/Apache/BSD). The optional sidecars are bundled as separate executables
+   (EasyTier LGPL-3.0, N2N GPL-3.0, FRP Apache-2.0) and are not linked into the client.
+   This keeps the path open for a closed-source product, subject to legal review and the
+   GPL source-distribution obligations documented in `sidecars/n2n/README.md`.
 2. **UI: Tauri 2 + React 19 + TypeScript + Tailwind CSS 4**, with a custom design system
    inspired by Claude (warm ivory surfaces, terracotta accent, serif display type, hairline
    borders, restrained motion). This replaces the spec's Flutter recommendation.

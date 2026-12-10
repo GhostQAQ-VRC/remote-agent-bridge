@@ -1,12 +1,16 @@
-# Sidecar integration notes (not bundled in v1)
+# Sidecar integration notes (bundled)
 
-MeshDesk treats EasyTier, N2N and FRP as **optional external processes**. The client stores the
-settings, computes deterministic virtual IPs and will use the resulting addresses as underlay
-candidates, but it does **not** start or supervise these processes yet.
+MeshDesk ships and supervises three optional sidecars:
 
-This keeps the license boundary clean (N2N is GPL-3.0, EasyTier has its own license, FRP is
-Apache-2.0) and keeps the installer small. Ship them as separate binaries if/when the sidecar
-lifecycle is implemented.
+| Sidecar | Binary | Version | License |
+|---|---|---|---|
+| EasyTier | `easytier/easytier-core.exe` | 2.6.4 | LGPL-3.0 |
+| N2N | `n2n/edge.exe`, `n2n/supernode.exe` | 2.3 | GPL-3.0 |
+| FRP | `frp/frpc.exe` | 0.72.0 | Apache-2.0 |
+
+The client writes each configuration, starts the child process when its toggle is enabled,
+streams and redacts its output, and stops it when the toggle is disabled or the app exits.
+The single-file portable build does not contain `sidecars/`; use the `*-full.zip` asset.
 
 ## EasyTier
 
@@ -17,65 +21,57 @@ host = 1 + (u16(BLAKE2b(normalized device code)) % 65533)
 ipv4 = 10.126.(host >> 8).(host & 0xff)
 ```
 
-Example configuration (the client's “复制 easytier.toml” produces this shape):
+EasyTier 2.6 uses the nested TOML schema below (the client's “复制 easytier.toml” emits this
+shape). Older flat keys such as `network_name`/`peers` at the top level are silently ignored
+by 2.6.
 
 ```toml
 instance_name = "meshdesk"
 hostname = "meshdesk-<device-code>"
+ipv4 = "10.126.x.y"
+listeners = ["tcp://0.0.0.0:11010", "udp://0.0.0.0:11010", "wg://0.0.0.0:11011"]
+
+[[peer]]
+uri = "udp://public.easytier.top:11010"
+
+[[peer]]
+uri = "tcp://public.easytier.top:11010"
+
+[network_identity]
 network_name = "<settings.underlays.easytier.networkName>"
 network_secret = "<settings.underlays.easytier.networkSecret>"
-ipv4 = "10.126.x.y"
-peers = ["tcp://public.easytier.top:11010"]
-listeners = ["tcp://0.0.0.0:11010", "udp://0.0.0.0:11010", "wg://0.0.0.0:11011"]
-mtu = 1380
-tun_name = "easytier"
-proxy_network = ["192.168.1.0/24"]
-exit_nodes = []
-relay_network_whitelist = []
 
-latency_first = false
-use_smoltcp = false
-disable_ipv6 = false
-auto_ipv6 = true
-enable_kcp_proxy = false
-disable_kcp_input = false
-enable_quic_proxy = false
-disable_quic_input = false
-disable_p2p = false
-only_p2p = false
-latency_p2p = false
-use_physical_interface = false
-no_tun = false
-enable_exit_node = false
-relay_all_peer_rpc = true
-need_p2p = true
-multi_thread = true
-proxy_forward_by_system = false
-disable_encryption = false
-disable_tcp_hole_punching = false
-udp_broadcast_relay = false
-disable_upnp = false
-disable_sym_hole_punching = false
-enable_magic_dns = false
-enable_private_mode = false
-disable_udp_hole_punching = false
+[flags]
+mtu = 1380
+no_tun = true
+use_smoltcp = true
+# ...remaining switches
 ```
 
-The UI additionally exposes VPN Portal, custom routes, SOCKS5, exit-node and listener-mapping
-inputs; those are emitted as `vpn_portal`, `custom_routes`, `socks5_proxy` and related keys when
-enabled. Check the EasyTier version's own schema before starting it — field names are forwarded
-as-is rather than validated.
+Runtime flags are appended by MeshDesk:
 
-Suggested lifecycle: start on toggle, restart with exponential backoff, expose status via a
-local IPC/status file, stop on app exit. Never statically link EasyTier into MeshDesk.
+```text
+easytier-core -c easytier.toml --no-tun --use-smoltcp \
+  --console-log-level info --file-log-level off
+```
+
+`--file-log-level off` is deliberate: EasyTier dumps the full TOML (including
+`network_secret`) at info level, and its own rolling file appender would bypass MeshDesk's log
+redactor. Console output is piped through the redactor into `<data>/logs/easytier.log`.
 
 ## N2N
 
 Expected virtual network: `10.127.0.0/16`, same derivation, MTU 1290.
 
 ```bash
-edge -a 10.127.x.y -c <community> -k <key> -l <supernode:7777> -M 1290
+# The key is passed via N2N_KEY, not argv (argv is readable by other processes).
+N2N_KEY=<key> edge -f -c <community> -l <supernode:7777> -a 10.127.x.y -A4
 ```
+
+MeshDesk refuses to start N2N when community, supernode or key is empty. `edge.exe` would
+otherwise silently connect to the public `ouno.eu.org:10084` supernode and send plaintext.
+`edge.exe` has a `requireAdministrator` manifest and needs a TAP/WinTun adapter, so N2N
+requires MeshDesk to run elevated.
 
 ## FRP
 
@@ -115,13 +111,15 @@ healthCheck.maxFailed = 1
 healthCheck.intervalSeconds = 10
 ```
 
-The client UI exposes these fields (server/auth/transport/proxy/health/log) and a
-“复制 frpc.toml” action that produces this configuration. The controller treats
-`frps_host:remote_port` as an ordinary direct address.
+MeshDesk pipes frpc's stdout/stderr (redacted) to `logs/frpc.console.log`. When
+`log.to` includes `file`, frpc writes its own rotating file to `logs/frpc.log`; the two
+writers never share a file handle.
 
 ## License checklist before distribution
 
-- EasyTier — verify the repository LICENSE and keep it as a separate process.
-- N2N — GPL-3.0; separate process and separate distribution channel.
+- EasyTier — LGPL-3.0; keep it as a separate process and ship the license/source notice.
+- N2N — GPL-3.0; a separate process alone is not enough. The exact source (including any
+  Windows build patches) must accompany the binary or be offered through a written offer.
+  See `n2n/README.md`.
 - FRP — Apache-2.0; preserve NOTICE/license files.
 - Do not link any of these into the MeshDesk binary.

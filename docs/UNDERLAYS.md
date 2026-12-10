@@ -1,8 +1,9 @@
 # 虚拟网络诊断（EasyTier / N2N / FRP / 信令）
 
-MeshDesk **内置 EasyTier v2.6.4 Windows sidecar**：启用 EasyTier 后，客户端生成
-`easytier.toml`，自动启动 `easytier-core.exe`，关闭开关或退出应用时停止。N2N / FRP 仍需要
-外部二进制，未自动启动。
+MeshDesk 内置 **EasyTier v2.6.4、N2N 2.3 与 FRP 0.72.0** 的 Windows sidecar：启用任一
+虚拟网络后，客户端生成对应配置并自动启动子进程，关闭开关或退出应用时停止。EasyTier 的
+自有文件日志已关闭（`--file-log-level off`），控制台输出经脱敏后写入
+`<data>/logs/easytier.log`；N2N 密钥通过 `N2N_KEY` 环境变量传递，不进入命令行。
 
 设置 → 网络接入 → 展开 EasyTier/N2N/FRP/信令 → **诊断连接**会执行：
 
@@ -26,4 +27,5 @@ MeshDesk **内置 EasyTier v2.6.4 Windows sidecar**：启用 EasyTier 后，客�
   network name、secret 和派生 IP。
 
 默认使用转发模式（`--no-tun`，免管理员），`easytier-core` 会继续运行并参与组网；TUN 是需要管理员权限的可选项。转发模式下其他节点仍可通过虚拟 IP 访问本机，但本机不能主动访问其他节点；需要主动连接时使用 TUN、端口转发或 SOCKS5。Windows 首次创建 WinTun 适配器需要管理员权限，在 TUN 模式下可点击“管理员启动”走 UAC。
-N2N / FRP 的二进制托管尚未包含。
+N2N / FRP 的二进制已随 full zip 分发；N2N 的 GPL-3.0 源码归档需随发布附件提供（见
+`sidecars/n2n/README.md`）。

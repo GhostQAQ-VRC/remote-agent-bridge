@@ -2,7 +2,6 @@
 
 use crate::dto::{McpAuditDto, McpRemoteDto, McpRuntimeDto};
 use crate::runtime::Runtime;
-use axum::body::Bytes;
 use axum::extract::{Request, State};
 use axum::http::{HeaderMap, StatusCode, Uri};
 use axum::middleware::{self, Next};
@@ -14,6 +13,9 @@ use serde_json::{json, Value};
 use std::path::PathBuf;
 use tokio::net::TcpListener;
 use tokio_util::sync::CancellationToken;
+
+/// Large enough for an 8 MiB `write_file` payload plus JSON escaping.
+const MAX_MCP_BODY: usize = 16 * 1024 * 1024;
 
 pub struct McpHandle {
     pub port: u16,
@@ -66,7 +68,7 @@ pub async fn start(runtime: Runtime, port: u16, token: String) -> anyhow::Result
         .route("/mcp", post(mcp_endpoint).get(mcp_get))
         .route("/healthz", get(health))
         .layer(middleware::from_fn(cors))
-        .layer(axum::extract::DefaultBodyLimit::max(16 * 1024 * 1024))
+        .layer(axum::extract::DefaultBodyLimit::max(MAX_MCP_BODY))
         .with_state(state);
     let shutdown = cancel.clone();
     tokio::spawn(async move {
@@ -83,19 +85,44 @@ pub async fn start(runtime: Runtime, port: u16, token: String) -> anyhow::Result
     })
 }
 
-async fn cors(request: Request, next: Next) -> Response {
-    if request.method() == axum::http::Method::OPTIONS {
-        return with_cors_headers(StatusCode::NO_CONTENT.into_response());
-    }
-    with_cors_headers(next.run(request).await)
+fn is_allowed_origin(origin: &str) -> bool {
+    origin == "http://127.0.0.1"
+        || origin.starts_with("http://127.0.0.1:")
+        || origin == "http://localhost"
+        || origin.starts_with("http://localhost:")
+        || origin == "http://tauri.localhost"
+        || origin == "https://tauri.localhost"
+        || origin == "tauri://localhost"
 }
 
-fn with_cors_headers(mut response: Response) -> Response {
+async fn cors(request: Request, next: Next) -> Response {
+    let origin = request
+        .headers()
+        .get("origin")
+        .and_then(|value| value.to_str().ok())
+        .map(str::to_string);
+    if request.method() == axum::http::Method::OPTIONS {
+        return match origin.as_deref() {
+            Some(origin) if is_allowed_origin(origin) => {
+                with_cors_headers(Some(origin), StatusCode::NO_CONTENT.into_response())
+            }
+            _ => StatusCode::FORBIDDEN.into_response(),
+        };
+    }
+    let response = next.run(request).await;
+    with_cors_headers(origin.as_deref(), response)
+}
+
+fn with_cors_headers(origin: Option<&str>, mut response: Response) -> Response {
     let headers = response.headers_mut();
-    headers.insert(
-        "access-control-allow-origin",
-        axum::http::HeaderValue::from_static("*"),
-    );
+    headers.insert("vary", axum::http::HeaderValue::from_static("origin"));
+    // The MCP endpoint is loopback-only and browser clients are not expected;
+    // echo only loopback/WebView origins instead of `*`.
+    if let Some(origin) = origin.filter(|origin| is_allowed_origin(origin)) {
+        if let Ok(value) = axum::http::HeaderValue::from_str(origin) {
+            headers.insert("access-control-allow-origin", value);
+        }
+    }
     headers.insert(
         "access-control-allow-methods",
         axum::http::HeaderValue::from_static("POST, GET, OPTIONS"),
@@ -133,12 +160,11 @@ async fn mcp_get() -> Response {
         .into_response()
 }
 
-async fn mcp_endpoint(
-    State(state): State<McpServerState>,
-    headers: HeaderMap,
-    uri: Uri,
-    body: Bytes,
-) -> Response {
+async fn mcp_endpoint(State(state): State<McpServerState>, request: Request) -> Response {
+    // Authenticate before buffering the body: an unauthenticated caller must
+    // not be able to make the server allocate up to 16 MiB.
+    let headers = request.headers().clone();
+    let uri = request.uri().clone();
     if !authorized(&headers, &uri, &state.token) {
         return (
             StatusCode::UNAUTHORIZED,
@@ -150,6 +176,20 @@ async fn mcp_endpoint(
         )
             .into_response();
     }
+    let body = match axum::body::to_bytes(request.into_body(), MAX_MCP_BODY).await {
+        Ok(body) => body,
+        Err(err) => {
+            return (
+                StatusCode::PAYLOAD_TOO_LARGE,
+                Json(md_mcp::rpc_error(
+                    Value::Null,
+                    -32600,
+                    format!("request body rejected: {err}"),
+                )),
+            )
+                .into_response()
+        }
+    };
     let parsed: Value = match serde_json::from_slice(&body) {
         Ok(value) => value,
         Err(err) => {
@@ -287,7 +327,7 @@ async fn tool_call(params: Value, state: &McpServerState) -> Result<Value, (i64,
     Ok(outcome)
 }
 
-fn audit_summary(outcome: &Value) -> String {
+pub(crate) fn audit_summary(outcome: &Value) -> String {
     let text = outcome
         .get("content")
         .and_then(Value::as_array)

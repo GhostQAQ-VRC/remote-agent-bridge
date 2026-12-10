@@ -44,7 +44,6 @@ mod win {
         bitrate: u32,
         pending: VecDeque<EncodedFrame>,
         configured: bool,
-        stream_change: bool,
         missed_outputs: u32,
         name: String,
     }
@@ -277,7 +276,6 @@ mod win {
                     bitrate: bitrate_bps.max(300_000),
                     pending: VecDeque::new(),
                     configured: false,
-                    stream_change: false,
                     missed_outputs: 0,
                     name,
                 });
@@ -350,7 +348,10 @@ mod win {
                 }
             }
             if !accepted {
-                return Ok(self.pending.pop_front());
+                // No input slot opened in time. Do not return an old pending
+                // frame here: it belongs to a previous timestamp and would be
+                // rendered as a stale frame.
+                return Ok(None);
             }
             // Give the GPU a short window to produce this frame. If it is still
             // pipelined, the next call will collect it.
@@ -428,7 +429,6 @@ mod win {
             self.width = width;
             self.height = height;
             self.configured = true;
-            self.stream_change = false;
             self.missed_outputs = 0;
             self.pending.clear();
             Ok(())
@@ -660,16 +660,31 @@ mod win {
         }
 
         fn accept_stream_change(&mut self) -> Result<(), CodecError> {
-            if self.stream_change {
-                return Ok(());
-            }
-            self.stream_change = true;
+            // A stream change means the MFT has a new output type (usually a
+            // new resolution). Pick the H.264 type explicitly instead of
+            // blindly accepting index 0, then refresh the frame size used by
+            // the next upload.
             unsafe {
-                let out = self
-                    .transform
-                    .GetOutputAvailableType(0, 0)
-                    .map_err(mf_err)?;
+                let mut selected = None;
+                for index in 0..8 {
+                    let Ok(out) = self.transform.GetOutputAvailableType(0, index) else {
+                        break;
+                    };
+                    if out.GetGUID(&MF_MT_SUBTYPE).ok() == Some(MFVideoFormat_H264) {
+                        selected = Some(out);
+                        break;
+                    }
+                }
+                let out = selected.ok_or_else(|| {
+                    CodecError::Encoder("no H.264 output type after stream change".into())
+                })?;
                 self.transform.SetOutputType(0, &out, 0).map_err(mf_err)?;
+                if let Ok(current) = self.transform.GetOutputCurrentType(0) {
+                    if let Ok(size) = current.GetUINT64(&MF_MT_FRAME_SIZE) {
+                        self.width = (size >> 32) as u32;
+                        self.height = (size & 0xffff_ffff) as u32;
+                    }
+                }
             }
             Ok(())
         }

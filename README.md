@@ -248,7 +248,9 @@ crate 依赖：`apps/desktop` → `md-transport` / `md-capture` / `md-codec` / `
 ## 当前限制
 
 - 仅 Windows 采集/注入；macOS/Linux 尚未实现（crate 已隔离平台代码）。
-- EasyTier、N2N、FRP 的 core 已随客户端打包；启用后自动启动。N2N edge 仍依赖系统虚拟网卡/TAP 驱动。
+- EasyTier、N2N、FRP 的 core 已随客户端打包；启用后自动启动。N2N edge 仍依赖系统虚拟网卡/TAP
+  驱动和管理员权限；启用前必须填写 community、supernode 与加密密钥（留空会被拒绝，避免静默
+  连接公共 supernode 或明文传输）。
   EasyTier 默认使用转发模式（`--no-tun`，免管理员），节点仍可被其他节点通过虚拟 IP 访问，
   但本机不能主动访问其他节点（可用端口转发/SOCKS5）。需要双向访问时可在设置中切换 TUN（可选，需管理员）。
   详见 [`docs/UNDERLAYS.md`](docs/UNDERLAYS.md)。

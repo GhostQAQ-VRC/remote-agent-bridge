@@ -226,7 +226,7 @@ export interface SessionStats {
   width: number;
   height: number;
   codec: string;
-  encoder?: string;
+  encoder: string;
   frames: number;
   lostPct?: number;
 }

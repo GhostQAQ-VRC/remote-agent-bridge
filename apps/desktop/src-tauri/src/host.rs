@@ -60,6 +60,14 @@ enum Outgoing {
     Control(pb::Control),
 }
 
+/// Control messages must not block the session forever if the writer stalls.
+async fn send_out(tx: &mpsc::Sender<Outgoing>, outgoing: Outgoing) -> bool {
+    matches!(
+        tokio::time::timeout(Duration::from_secs(5), tx.send(outgoing)).await,
+        Ok(Ok(()))
+    )
+}
+
 struct OutFrame {
     encoded: md_codec::EncodedFrame,
     display_id: i32,
@@ -465,6 +473,7 @@ async fn handle_connection(
         SessionRun {
             session_id: session_id.clone(),
             display: display.clone(),
+            displays: displays.clone(),
             fps,
             bitrate_bps: bitrate_kbps * 1000,
             view_only: permission == "view",
@@ -522,6 +531,7 @@ async fn handle_connection(
 struct SessionRun {
     session_id: String,
     display: DisplayInfo,
+    displays: Vec<DisplayInfo>,
     fps: u32,
     bitrate_bps: u32,
     view_only: bool,
@@ -551,7 +561,9 @@ async fn run_session(
         codec: run.codec.clone(),
     }));
     let shared_display = Arc::new(Mutex::new(run.display.clone()));
-    let (tx, mut rx) = mpsc::unbounded_channel::<Outgoing>();
+    // Bounded: a slow/stalled socket must apply backpressure instead of
+    // growing an unbounded queue in memory.
+    let (tx, mut rx) = mpsc::channel::<Outgoing>(8);
 
     // Encoder/capture thread.
     {
@@ -605,7 +617,7 @@ async fn run_session(
                 break;
             }
             _ = ping.tick() => {
-                if tx.send(Outgoing::Control(protocol::ping(now_ms()))).is_err() {
+                if !send_out(&tx, Outgoing::Control(protocol::ping(now_ms()))).await {
                     reason = "会话已关闭".into();
                     break;
                 }
@@ -624,7 +636,7 @@ async fn run_session(
                                         seq: clipboard_seq,
                                     })),
                                 };
-                                let _ = tx.send(Outgoing::Control(control));
+                                let _ = send_out(&tx, Outgoing::Control(control)).await;
                             }
                         }
                     }
@@ -669,7 +681,16 @@ async fn run_session(
                         }
                     }
                     Some(pb::control::Msg::SelectDisplay(select)) => {
-                        if config.lock().display_id != select.display_id {
+                        if !run
+                            .displays
+                            .iter()
+                            .any(|display| display.id == select.display_id)
+                        {
+                            tracing::warn!(
+                                display = select.display_id,
+                                "controller selected an unknown display"
+                            );
+                        } else if config.lock().display_id != select.display_id {
                             config.lock().display_id = select.display_id;
                             runtime.update_host_session(&run.session_id, |session| {
                                 session.display_id = select.display_id;
@@ -685,7 +706,7 @@ async fn run_session(
                         }
                     }
                     Some(pb::control::Msg::Ping(ping)) => {
-                        let _ = tx.send(Outgoing::Control(protocol::pong(ping.t_ms)));
+                        let _ = send_out(&tx, Outgoing::Control(protocol::pong(ping.t_ms))).await;
                     }
                     Some(pb::control::Msg::Pong(_)) => {}
                     Some(pb::control::Msg::McpCall(call)) => {
@@ -700,9 +721,13 @@ async fn run_session(
                                 payload_json: String::new(),
                                 error: "主机未允许远程 AI 调用（设置 → AI 接入）".into(),
                             };
-                            let _ = tx.send(Outgoing::Control(protocol::control(
-                                pb::control::Msg::McpResult(result),
-                            )));
+                            let _ = send_out(
+                                &tx,
+                                Outgoing::Control(protocol::control(pb::control::Msg::McpResult(
+                                    result,
+                                ))),
+                            )
+                            .await;
                         } else {
                             let tool = call.tool.clone();
                             let mut args = serde_json::from_str(&call.args_json)
@@ -725,14 +750,13 @@ async fn run_session(
                                 let outcome = md_mcp::execute(&tool, &args, &ctx).await;
                                 let payload = serde_json::to_string(&outcome)
                                     .unwrap_or_else(|_| "{}".into());
-                                let summary = outcome
-                                    .content
-                                    .iter()
-                                    .find_map(|content| match content {
-                                        md_mcp::ToolContent::Text { text } => Some(text.clone()),
-                                        _ => None,
-                                    })
-                                    .unwrap_or_default();
+                                // Never copy file contents into the audit feed;
+                                // only structural fields (path/bytes/exit code)
+                                // are summarised.
+                                let summary = crate::mcp_server::audit_summary(
+                                    &serde_json::to_value(&outcome)
+                                        .unwrap_or(serde_json::Value::Null),
+                                );
                                 runtime.push_mcp_audit(crate::dto::McpAuditDto {
                                     id: request_id.clone(),
                                     at: now_ms(),
@@ -744,13 +768,21 @@ async fn run_session(
                                 });
                                 let result = pb::McpResult {
                                     request_id,
-                                    ok: true,
+                                    ok: !outcome.is_error,
                                     payload_json: payload,
-                                    error: String::new(),
+                                    error: if outcome.is_error {
+                                        summary
+                                    } else {
+                                        String::new()
+                                    },
                                 };
-                                let _ = tx.send(Outgoing::Control(protocol::control(
-                                    pb::control::Msg::McpResult(result),
-                                )));
+                                let _ = send_out(
+                                    &tx,
+                                    Outgoing::Control(protocol::control(
+                                        pb::control::Msg::McpResult(result),
+                                    )),
+                                )
+                                .await;
                             });
                         }
                     }
@@ -766,7 +798,7 @@ async fn run_session(
 
     injector.reset();
     capture_cancel.store(true, Ordering::Relaxed);
-    let _ = tx.send(Outgoing::Control(protocol::bye("主机已结束会话")));
+    let _ = send_out(&tx, Outgoing::Control(protocol::bye("主机已结束会话"))).await;
     tokio::time::sleep(Duration::from_millis(60)).await;
     writer_task.abort();
     runtime.clear_host_session(&run.session_id);
@@ -778,7 +810,7 @@ async fn run_session(
 fn capture_worker(
     config: Arc<Mutex<CaptureConfig>>,
     shared_display: Arc<Mutex<DisplayInfo>>,
-    tx: mpsc::UnboundedSender<Outgoing>,
+    tx: mpsc::Sender<Outgoing>,
     cancel: Arc<AtomicBool>,
 ) {
     let mut display_id = config.lock().display_id;
@@ -870,19 +902,20 @@ fn capture_worker(
                     frame.pts_ms,
                 ) {
                     Ok(Some(encoded)) => {
-                        if tx
-                            .send(Outgoing::Video(OutFrame {
-                                encoded,
-                                display_id,
-                                codec: if codec == "h265" {
-                                    CODEC_H265
-                                } else {
-                                    CODEC_H264
-                                },
-                            }))
-                            .is_err()
-                        {
-                            break;
+                        match tx.try_send(Outgoing::Video(OutFrame {
+                            encoded,
+                            display_id,
+                            codec: if codec == "h265" {
+                                CODEC_H265
+                            } else {
+                                CODEC_H264
+                            },
+                        })) {
+                            Ok(()) => {}
+                            // Slow link: drop this frame rather than buffer
+                            // frames without bound.
+                            Err(mpsc::error::TrySendError::Full(_)) => continue,
+                            Err(mpsc::error::TrySendError::Closed(_)) => break,
                         }
                         last_sent = Instant::now();
                         errors = 0;

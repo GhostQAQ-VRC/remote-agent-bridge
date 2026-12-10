@@ -596,6 +596,7 @@ class MockBridge {
       width: 1920,
       height: 1080,
       codec: 'H.264',
+      encoder: 'gpu',
       frames: 0,
     };
     this.setSession(s);
@@ -652,7 +653,7 @@ class MockBridge {
     s.displays = [
       { id: 0, x: 0, y: 0, w: 1920, h: 1080, scale: 1, name: '内置显示器', primary: true },
     ];
-    s.stats = { fps: 58, kbps: 2460, rttMs: 9, width: 1920, height: 1080, codec: 'H.264', frames: 0 };
+    s.stats = { fps: 58, kbps: 2460, rttMs: 9, width: 1920, height: 1080, codec: 'H.264', encoder: 'gpu', frames: 0 };
     this.setSession(s);
     const tick = () => {
       const cur = this.snapshot.session;
@@ -731,6 +732,12 @@ network_name = "mock"
 network_secret = ""
 `;
   }
+  async getFrpToml(): Promise<string> {
+    return `serverAddr = "frp.example.com"
+serverPort = 7000
+log.to = "console"
+`;
+  }
 
   async checkUpdate(): Promise<UpdateInfo> {
     return {
@@ -761,6 +768,8 @@ network_secret = ""
   private sshListeners = new Set<(e: SshEvent) => void>();
   async sshConnect(): Promise<string> {
     const id = 'mock-ssh';
+    this.snapshot.sshSessions += 1;
+    this.emitState();
     window.setTimeout(() => {
       this.sshListeners.forEach((cb) =>
         cb({ id, kind: 'data', data: 'Welcome to MeshDesk SSH\r\n$ ' }),
@@ -772,6 +781,8 @@ network_secret = ""
     this.sshListeners.forEach((cb) => cb({ id, kind: 'data', data }));
   }
   async sshDisconnect(id: string): Promise<void> {
+    this.snapshot.sshSessions = Math.max(0, this.snapshot.sshSessions - 1);
+    this.emitState();
     this.sshListeners.forEach((cb) => cb({ id, kind: 'closed' }));
   }
   onSsh(cb: (e: SshEvent) => void): () => void {

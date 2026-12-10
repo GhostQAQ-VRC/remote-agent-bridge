@@ -18,7 +18,6 @@ use std::collections::HashSet;
 use std::path::PathBuf;
 use std::sync::Arc;
 use tauri::{AppHandle, Emitter, Manager};
-use tokio_util::sync::CancellationToken;
 
 #[derive(Clone)]
 pub struct Runtime {
@@ -34,7 +33,6 @@ pub struct RuntimeInner {
     pub controller: Mutex<Option<ControllerHandle>>,
     pub controller_session: Mutex<Option<SessionDto>>,
     pub host_session: Mutex<Option<SessionDto>>,
-    pub host_session_cancel: Mutex<Option<CancellationToken>>,
     pub discovery: Mutex<Option<Arc<DiscoveryHandle>>>,
     pub mcp: Mutex<Option<McpHandle>>,
     pub mcp_audit: Mutex<Vec<McpAuditDto>>,
@@ -92,6 +90,7 @@ impl Runtime {
         if settings.underlays.n2n.virtual_ip != n2n {
             settings.underlays.n2n.virtual_ip = n2n;
         }
+        let ssh = SshManager::new(&data_dir);
         let runtime = Self {
             inner: Arc::new(RuntimeInner {
                 app,
@@ -102,12 +101,11 @@ impl Runtime {
                 controller: Mutex::new(None),
                 controller_session: Mutex::new(None),
                 host_session: Mutex::new(None),
-                host_session_cancel: Mutex::new(None),
                 discovery: Mutex::new(None),
                 mcp: Mutex::new(None),
                 mcp_audit: Mutex::new(Vec::new()),
                 mcp_error: Mutex::new(None),
-                ssh: SshManager::default(),
+                ssh,
                 sidecar: SidecarManager::default(),
                 n2n_sidecar: ChildSidecar::default(),
                 frp_sidecar: ChildSidecar::default(),
@@ -668,19 +666,41 @@ impl Runtime {
             self.stop_n2n();
             return Ok(());
         }
+        let n2n = &settings.underlays.n2n;
+        // edge.exe silently falls back to the public supernode
+        // `ouno.eu.org:10084` when -l is omitted, and sends plaintext when -k
+        // is omitted. Never let an "enabled" toggle mean "public and
+        // unencrypted".
+        let validation = if n2n.community.trim().is_empty() {
+            Some("N2N Community 不能为空".to_string())
+        } else if n2n.supernode.trim().is_empty() {
+            Some("N2N Supernode 不能为空；留空会连接公共 supernode".to_string())
+        } else if n2n.key.trim().is_empty() {
+            Some("N2N 加密密钥不能为空；留空会以明文传输".to_string())
+        } else {
+            None
+        };
+        if let Some(message) = validation {
+            self.inner.n2n_sidecar.set_error(message.clone());
+            anyhow::bail!(message);
+        }
         let Some(binary) = crate::sidecar::find_n2n() else {
-            anyhow::bail!("未找到 edge.exe；请确认 n2n 随客户端一起安装");
+            let message = "未找到 edge.exe；请确认 n2n 随客户端一起安装".to_string();
+            self.inner.n2n_sidecar.set_error(message.clone());
+            anyhow::bail!(message);
         };
         let log = self.inner.data_dir.join("logs").join("n2n.log");
         self.inner
             .n2n_sidecar
             .start(
                 &binary,
-                &crate::sidecar::n2n_args(&settings.underlays.n2n),
+                &crate::sidecar::n2n_args(n2n),
                 &log,
+                &crate::sidecar::n2n_env(n2n),
             )
             .map_err(|err| anyhow::anyhow!(err))?;
         self.emit_state();
+        self.watch_sidecar_exit("N2N");
         Ok(())
     }
 
@@ -695,33 +715,105 @@ impl Runtime {
             self.stop_frp();
             return Ok(());
         }
-        if settings.underlays.frp.server.trim().is_empty() {
-            anyhow::bail!("FRP 服务器地址为空");
+        let frp = &settings.underlays.frp;
+        let validation = if frp.server.trim().is_empty() {
+            Some("FRP 服务器地址为空".to_string())
+        } else if frp.server_port == 0 {
+            Some("FRP 服务器端口不能为 0".to_string())
+        } else {
+            let protocol = if frp.protocol.trim().is_empty() {
+                "tcp"
+            } else {
+                frp.protocol.trim()
+            };
+            if !matches!(protocol, "tcp" | "kcp" | "quic" | "websocket" | "wss") {
+                Some(format!("不支持的 FRP 传输协议：{protocol}"))
+            } else {
+                None
+            }
+        };
+        if let Some(message) = validation {
+            self.inner.frp_sidecar.set_error(message.clone());
+            anyhow::bail!(message);
         }
         let Some(binary) = crate::sidecar::find_frp() else {
-            anyhow::bail!("未找到 frpc.exe；请确认 FRP 随客户端一起安装");
+            let message = "未找到 frpc.exe；请确认 FRP 随客户端一起安装".to_string();
+            self.inner.frp_sidecar.set_error(message.clone());
+            anyhow::bail!(message);
         };
         let config = self.inner.data_dir.join("sidecars").join("frpc.toml");
         if let Some(parent) = config.parent() {
             let _ = std::fs::create_dir_all(parent);
         }
-        std::fs::write(
-            &config,
-            crate::sidecar::frp_toml(&settings.underlays.frp, &self.inner.data_dir),
-        )
-        .map_err(|err| anyhow::anyhow!("写入 frpc.toml 失败：{err}"))?;
-        let log = self.inner.data_dir.join("logs").join("frpc.log");
+        std::fs::write(&config, crate::sidecar::frp_toml(frp, &self.inner.data_dir))
+            .map_err(|err| anyhow::anyhow!("写入 frpc.toml 失败：{err}"))?;
+        // frpc has its own file writer (`log.to` contains `file`) with its own
+        // rotation. Keep MeshDesk's redacted pipe output in a different file so
+        // two writers never share one handle. Scrub any secrets left in frpc's
+        // own file by a previous run before it is reopened.
+        let logs = self.inner.data_dir.join("logs");
+        crate::sidecar::sanitize_log(&logs.join("frpc.log"));
+        let log = logs.join("frpc.console.log");
         self.inner
             .frp_sidecar
-            .start(&binary, &["-c".into(), config.display().to_string()], &log)
+            .start(
+                &binary,
+                &["-c".into(), config.display().to_string()],
+                &log,
+                &[],
+            )
             .map_err(|err| anyhow::anyhow!(err))?;
         self.emit_state();
+        self.watch_sidecar_exit("FRP");
         Ok(())
     }
 
     pub fn stop_frp(&self) {
         self.inner.frp_sidecar.stop();
         self.emit_state();
+    }
+
+    /// Re-check a freshly started sidecar after it has had time to fail
+    /// (missing TAP driver, unreachable relay, invalid config). Without this
+    /// the UI keeps showing "运行中" until the next user action.
+    fn watch_sidecar_exit(&self, kind: &'static str) {
+        let runtime = self.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+            let status = match kind {
+                "N2N" => runtime.inner.n2n_sidecar.status(),
+                _ => runtime.inner.frp_sidecar.status(),
+            };
+            if !status.running {
+                if let Some(error) = status.error {
+                    runtime.toast("error", format!("{kind} 已退出：{error}"));
+                }
+            }
+            runtime.emit_state();
+        });
+    }
+
+    /// Periodically refresh sidecar status so a crashed process is reflected in
+    /// the UI even when no settings change triggers a snapshot.
+    pub fn start_sidecar_monitor(&self) {
+        let runtime = self.clone();
+        tauri::async_runtime::spawn(async move {
+            let mut ticker = tokio::time::interval(std::time::Duration::from_secs(5));
+            let mut last = String::new();
+            loop {
+                ticker.tick().await;
+                let status = serde_json::json!({
+                    "easytier": runtime.inner.sidecar.status(),
+                    "n2n": runtime.inner.n2n_sidecar.status(),
+                    "frp": runtime.inner.frp_sidecar.status(),
+                });
+                let json = status.to_string();
+                if json != last {
+                    last = json;
+                    runtime.emit_state();
+                }
+            }
+        });
     }
 
     pub fn shutdown(&self) {

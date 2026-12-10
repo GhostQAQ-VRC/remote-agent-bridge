@@ -9,7 +9,21 @@ use md_core::settings::EasyTierSettings;
 use std::path::Path;
 
 fn quote(value: &str) -> String {
-    format!("\"{}\"", value.replace('\\', "\\\\").replace('"', "\\\""))
+    let mut out = String::with_capacity(value.len() + 2);
+    out.push('"');
+    for ch in value.chars() {
+        match ch {
+            '\\' => out.push_str("\\\\"),
+            '"' => out.push_str("\\\""),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            ch if (ch as u32) < 0x20 => out.push_str(&format!("\\u{:04X}", ch as u32)),
+            ch => out.push(ch),
+        }
+    }
+    out.push('"');
+    out
 }
 
 /// Expand each TCP/UDP peer with its sibling transport. UDP 11010 is commonly
@@ -92,7 +106,7 @@ fn parse_bps(value: &str) -> Option<u64> {
         .and_then(|n| n.checked_mul(factor))
 }
 
-pub fn easytier_toml(settings: &EasyTierSettings, data_dir: &Path) -> String {
+pub fn easytier_toml(settings: &EasyTierSettings, _data_dir: &Path) -> String {
     let mut lines = vec![
         "instance_name = \"meshdesk\"".to_string(),
         format!("listeners = [{}]", listeners(settings).join(", ")),
@@ -156,11 +170,9 @@ pub fn easytier_toml(settings: &EasyTierSettings, data_dir: &Path) -> String {
             quote(&format!("socks5://{auth}0.0.0.0:{}", settings.socks5_port))
         ));
     }
-    let log_dir = data_dir.join("logs");
-    lines.push(format!(
-        "file_logger = {{ level = \"info\", dir = {}, file = \"easytier\" }}",
-        quote(&log_dir.display().to_string())
-    ));
+    // Logging is configured through CLI flags in `SidecarManager::start`.
+    // EasyTier 2.6 has no `file_logger` TOML key (it silently ignores it), and
+    // its own rolling appender would bypass MeshDesk's log redactor.
 
     for peer in peers(&settings.peers) {
         lines.push(String::new());
@@ -312,5 +324,7 @@ mod tests {
         assert!(toml.contains("no_tun = true"));
         assert!(toml.contains("[[port_forward]]"));
         assert!(toml.contains("bind_addr = \"127.0.0.1:21118\""));
+        // EasyTier 2.6 has no file_logger key; logging is configured via CLI.
+        assert!(!toml.contains("file_logger"));
     }
 }

@@ -41,6 +41,9 @@ interface AppStore {
 }
 
 let toastSeq = 1;
+// Settings writes are read-modify-write on the backend; serialise them so two
+// concurrent updates cannot overwrite each other's fields.
+let settingsQueue: Promise<void> = Promise.resolve();
 
 function isPlainObject(v: unknown): v is Record<string, unknown> {
   return !!v && typeof v === 'object' && !Array.isArray(v);
@@ -122,8 +125,8 @@ export const useApp = create<AppStore>((set, get) => ({
       set({ snapshot, booted: true });
     } catch {
       set({ booted: true });
-    window.setTimeout(() => void get().checkUpdate(true), 1500);
     }
+    window.setTimeout(() => void get().checkUpdate(true), 1500);
   },
 
   setPage: (page) => set({ page }),
@@ -147,12 +150,30 @@ export const useApp = create<AppStore>((set, get) => ({
     }
   },
 
-  updateSettings: async (patch) => {
-    const current = get().snapshot;
-    if (!current) return;
-    const next = deepMerge(current.settings, patch);
-    const snapshot = await bridge.setSettings(next);
-    if (snapshot) set({ snapshot });
+  updateSettings: (patch) => {
+    const run = async () => {
+      const current = get().snapshot;
+      if (!current) return;
+      // Merge against the latest snapshot inside the queue, not the state
+      // captured when the caller created the patch.
+      const next = deepMerge(current.settings, patch);
+      try {
+        const snapshot = await bridge.setSettings(next);
+        if (snapshot) set({ snapshot });
+      } catch (err) {
+        get().pushToast('error', String(err));
+        // The backend may have saved part of the batch (e.g. autostart
+        // failure); resync so the UI reflects the real state.
+        try {
+          const snapshot = await bridge.getState();
+          if (snapshot) set({ snapshot });
+        } catch {
+          /* ignore resync failure */
+        }
+      }
+    };
+    settingsQueue = settingsQueue.then(run, run);
+    return settingsQueue;
   },
 
   pushToast: (tone, message) => {

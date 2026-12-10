@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", default)]
 pub struct Toggle {
     pub enabled: bool,
 }
@@ -174,7 +174,7 @@ impl Default for EasyTierSettings {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", default)]
 pub struct N2nSettings {
     pub enabled: bool,
     pub community: String,
@@ -258,7 +258,7 @@ impl Default for FrpSettings {
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", default)]
 pub struct ServerSettings {
     pub enabled: bool,
     pub url: String,
@@ -266,7 +266,7 @@ pub struct ServerSettings {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", default)]
 pub struct UnderlaySettings {
     pub lan: Toggle,
     pub ipv6: Toggle,
@@ -289,8 +289,8 @@ impl Default for UnderlaySettings {
     }
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
 pub struct SshProfile {
     pub id: String,
     pub name: String,
@@ -469,27 +469,57 @@ fn state_path(dir: &Path) -> PathBuf {
 impl Persisted {
     pub fn load(dir: &Path) -> Self {
         let path = state_path(dir);
-        match std::fs::read_to_string(&path) {
-            Ok(raw) => match serde_json::from_str::<Persisted>(&raw) {
-                Ok(mut state) => {
-                    if !state.settings.underlays.easytier.tun_choice_made {
-                        // 0.3.6 switches the default to forwarding (no TUN,
-                        // no administrator prompt). Existing settings get
-                        // migrated once; the explicit TUN choice remains
-                        // available and is persisted afterwards.
-                        state.settings.underlays.easytier.no_tun = true;
-                        state.settings.underlays.easytier.tun_choice_made = true;
-                    }
-                    state
+        let backup = dir.join("state.json.bak");
+        let raw = match std::fs::read_to_string(&path) {
+            Ok(raw) => raw,
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
+                return Self::load_backup(&path, &backup).unwrap_or_default();
+            }
+            Err(err) => {
+                tracing::warn!(%err, "state.json read failed; trying backup");
+                return Self::load_backup(&path, &backup).unwrap_or_default();
+            }
+        };
+        match Self::parse(&raw) {
+            Some(state) => state,
+            None => {
+                tracing::warn!("state.json is corrupt; trying backup");
+                if let Some(state) = Self::load_backup(&path, &backup) {
+                    return state;
                 }
-                Err(err) => {
-                    tracing::warn!(%err, "state.json is corrupt; starting with defaults");
-                    let _ = std::fs::rename(&path, dir.join("state.corrupt.json"));
-                    Persisted::default()
-                }
-            },
-            Err(_) => Persisted::default(),
+                let _ = std::fs::rename(&path, dir.join("state.corrupt.json"));
+                Persisted::default()
+            }
         }
+    }
+
+    fn parse(raw: &str) -> Option<Self> {
+        match serde_json::from_str::<Persisted>(raw) {
+            Ok(mut state) => {
+                if !state.settings.underlays.easytier.tun_choice_made {
+                    // 0.3.6 switches the default to forwarding (no TUN,
+                    // no administrator prompt). Existing settings get
+                    // migrated once; the explicit TUN choice remains
+                    // available and is persisted afterwards.
+                    state.settings.underlays.easytier.no_tun = true;
+                    state.settings.underlays.easytier.tun_choice_made = true;
+                }
+                Some(state)
+            }
+            Err(err) => {
+                tracing::warn!(%err, "state.json is corrupt");
+                None
+            }
+        }
+    }
+
+    fn load_backup(path: &Path, backup: &Path) -> Option<Self> {
+        let raw = std::fs::read_to_string(backup).ok()?;
+        let state = Self::parse(&raw)?;
+        // Restore the good copy so the next save does not copy the corrupt
+        // file over the backup.
+        let _ = std::fs::copy(backup, path);
+        Some(state)
     }
 
     pub fn save(&self, dir: &Path) -> Result<()> {
@@ -499,7 +529,9 @@ impl Persisted {
         let json = serde_json::to_vec_pretty(self)
             .map_err(|e| Error::Config(format!("serialize state: {e}")))?;
         std::fs::write(&tmp, json)?;
-        // Windows rename cannot replace an existing file.
+        // Keep one previous generation; the Windows remove+rename below is not
+        // atomic, so a crash in the window can fall back to the backup.
+        let _ = std::fs::copy(&path, dir.join("state.json.bak"));
         let _ = std::fs::remove_file(&path);
         std::fs::rename(&tmp, &path)?;
         Ok(())
@@ -546,6 +578,43 @@ mod forwarding_default_tests {
         assert!(settings.minimize_to_tray);
         assert!(!settings.start_with_windows);
         assert!(settings.ssh_profiles.is_empty());
+    }
+
+    #[test]
+    fn partial_ssh_profile_does_not_corrupt_state() {
+        let json = r#"{"settings":{"sshProfiles":[{"host":"example.com","username":"root"}]}}"#;
+        let state: Persisted = serde_json::from_str(json).unwrap();
+        assert_eq!(state.settings.ssh_profiles.len(), 1);
+        assert_eq!(state.settings.ssh_profiles[0].host, "example.com");
+        assert_eq!(state.settings.ssh_profiles[0].port, 0);
+    }
+
+    #[test]
+    fn corrupt_state_recovers_from_backup() {
+        let dir = std::env::temp_dir().join(format!(
+            "meshdesk-settings-backup-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut good = Persisted::default();
+        good.settings.device_name = "BackupDevice".into();
+        std::fs::write(
+            dir.join("state.json.bak"),
+            serde_json::to_vec(&good).unwrap(),
+        )
+        .unwrap();
+        std::fs::write(dir.join("state.json"), b"{not json").unwrap();
+        let loaded = Persisted::load(&dir);
+        assert_eq!(loaded.settings.device_name, "BackupDevice");
+        // The backup is restored so the next save cannot copy the corrupt file
+        // over it again.
+        let restored = std::fs::read_to_string(dir.join("state.json")).unwrap();
+        assert!(serde_json::from_str::<Persisted>(&restored).is_ok());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

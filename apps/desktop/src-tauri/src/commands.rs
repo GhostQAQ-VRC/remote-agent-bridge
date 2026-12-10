@@ -108,6 +108,11 @@ pub async fn set_settings(
     if next.mcp_workspace.trim().is_empty() {
         next.mcp_workspace = md_mcp::default_workspace().display().to_string();
     }
+    // Try autostart first, but never discard the rest of the user's settings
+    // if the registry write fails. On failure, revert just this flag, save the
+    // remaining changes, then report the error so the UI can toast it and
+    // refresh.
+    let mut autostart_error = None;
     if old.start_with_windows != next.start_with_windows {
         let manager = runtime.inner.app.autolaunch();
         let result = if next.start_with_windows {
@@ -116,7 +121,8 @@ pub async fn set_settings(
             manager.disable()
         };
         if let Err(err) = result {
-            return Err(format!("设置开机启动失败：{err}"));
+            next.start_with_windows = old.start_with_windows;
+            autostart_error = Some(format!("设置开机启动失败：{err}"));
         }
     }
     {
@@ -204,7 +210,16 @@ pub async fn set_settings(
         *runtime.inner.mcp_error.lock() = None;
     }
     runtime.emit_state();
+    if let Some(err) = autostart_error {
+        return Err(err);
+    }
     Ok(runtime.snapshot())
+}
+
+#[tauri::command]
+pub fn get_frp_toml(runtime: State<'_, Runtime>) -> String {
+    let settings = runtime.settings();
+    crate::sidecar::frp_toml(&settings.underlays.frp, &runtime.inner.data_dir)
 }
 
 #[tauri::command(rename_all = "camelCase")]
@@ -422,8 +437,10 @@ pub fn disconnect(runtime: State<'_, Runtime>) -> Result<(), String> {
     if let Some(handle) = runtime.inner.controller.lock().as_ref() {
         let _ = handle.cmd.try_send(ControllerCmd::Disconnect);
     }
-    if let Some(cancel) = runtime.inner.host_session_cancel.lock().take() {
-        cancel.cancel();
+    if let Some(host) = runtime.inner.host.lock().as_ref() {
+        if let Some(cancel) = host.session_cancel.lock().take() {
+            cancel.cancel();
+        }
     }
     Ok(())
 }

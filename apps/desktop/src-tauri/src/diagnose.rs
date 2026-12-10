@@ -279,7 +279,7 @@ async fn diagnose_n2n(cfg: &md_core::settings::N2nSettings) -> UnderlayDiagDto {
     }
     steps.push(process_present(
         &["edge.exe", "n2n.exe"],
-        "N2N sidecar 需要单独安装并启动",
+        "未找到内置 edge.exe；请确认 sidecars/n2n 随客户端安装",
     ));
     steps.push(virtual_ip_present(&cfg.virtual_ip));
     finish("n2n", steps)
@@ -302,7 +302,10 @@ async fn diagnose_frp(cfg: &md_core::settings::FrpSettings) -> UnderlayDiagDto {
     } else {
         steps.push(step("FRPS TCP", "fail", "未填写 FRP 服务器地址", None));
     }
-    steps.push(process_present(&["frpc.exe"], "frpc 需要单独安装并启动"));
+    steps.push(process_present(
+        &["frpc.exe"],
+        "未找到内置 frpc.exe；请确认 sidecars/frp 随客户端安装",
+    ));
     let started = Instant::now();
     let local = tokio::time::timeout(
         Duration::from_secs(2),

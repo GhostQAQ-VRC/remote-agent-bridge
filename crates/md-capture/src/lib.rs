@@ -68,6 +68,7 @@ mod win {
         DIB_RGB_COLORS, HBITMAP, HDC, HGDIOBJ, MONITORINFOEXW, ROP_CODE, SRCCOPY,
     };
     use windows::Win32::Graphics::Gdi::{EnumDisplaySettingsW, DEVMODEW, ENUM_CURRENT_SETTINGS};
+    use windows::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
     use windows::Win32::UI::WindowsAndMessaging::{
         GetCursorInfo, CURSORINFO, CURSOR_SHOWING, MONITORINFOF_PRIMARY,
     };
@@ -131,13 +132,27 @@ mod win {
                     } else {
                         60
                     };
+                    let mut dpi_x = 96u32;
+                    let mut dpi_y = 96u32;
+                    let scale = if GetDpiForMonitor(
+                        desc.Monitor,
+                        MDT_EFFECTIVE_DPI,
+                        &mut dpi_x,
+                        &mut dpi_y,
+                    )
+                    .is_ok()
+                    {
+                        (dpi_x as f64 / 96.0).max(1.0)
+                    } else {
+                        1.0
+                    };
                     let display = DisplayInfo {
                         id: next_id,
                         x: rect.left,
                         y: rect.top,
                         w: (rect.right - rect.left).max(1) as u32,
                         h: (rect.bottom - rect.top).max(1) as u32,
-                        scale: 1.0,
+                        scale,
                         name,
                         primary,
                         refresh_hz,
@@ -609,15 +624,19 @@ mod win {
                     Ok(()) => {}
                     Err(err) if err.code() == DXGI_ERROR_WAIT_TIMEOUT => return Ok(None),
                     Err(err) => {
-                        if let Some(gdi) = self.gdi.as_mut() {
-                            self.use_gdi = true;
-                            return gdi.capture();
-                        }
+                        // ACCESS_LOST is not recoverable by switching to GDI:
+                        // the duplication object itself is invalid (session or
+                        // display change), so surface it instead of hiding it
+                        // behind the GDI fallback.
                         if err.code() == DXGI_ERROR_ACCESS_LOST {
                             return Err(CaptureError::Backend(
                                 "desktop duplication access lost (session or display changed)"
                                     .into(),
                             ));
+                        }
+                        if let Some(gdi) = self.gdi.as_mut() {
+                            self.use_gdi = true;
+                            return gdi.capture();
                         }
                         return Err(CaptureError::Backend(err.to_string()));
                     }

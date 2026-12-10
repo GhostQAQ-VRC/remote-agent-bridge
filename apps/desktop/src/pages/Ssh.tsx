@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import {
   ArrowUpRight,
   ChevronRight,
@@ -15,8 +15,13 @@ import { Terminal } from '@xterm/xterm';
 import { FitAddon } from '@xterm/addon-fit';
 import '@xterm/xterm/css/xterm.css';
 import { useApp } from '../store/app';
-import { bridge } from '../lib/bridge';
-import type { SshEvent } from '../lib/types';
+import {
+  connectSsh,
+  disconnectSsh,
+  getSshState,
+  subscribeSsh,
+  writeSsh,
+} from '../lib/sshSession';
 import { PageHeader } from '../components/PageHeader';
 import { Badge, Button, StatusDot } from '../components/ui/primitives';
 import { Modal, ModalFooter, ModalHeader } from '../components/ui/overlays';
@@ -29,14 +34,12 @@ export function Ssh() {
   const snapshot = useApp((s) => s.snapshot)!;
   const updateSettings = useApp((s) => s.updateSettings);
   const pushToast = useApp((s) => s.pushToast);
+  const ssh = useSyncExternalStore(subscribeSsh, getSshState);
   const [host, setHost] = useState('');
   const [port, setPort] = useState('22');
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
-  const [connecting, setConnecting] = useState(false);
-  const [sessionId, setSessionId] = useState<string | null>(null);
-  const [status, setStatus] = useState<'idle' | 'connected' | 'closed' | 'error'>('idle');
-  const [error, setError] = useState('');
+  const [localError, setLocalError] = useState('');
   const [input, setInput] = useState('');
   const [history, setHistory] = useState<string[]>([]);
   const [historyIndex, setHistoryIndex] = useState(-1);
@@ -44,46 +47,69 @@ export function Ssh() {
   const [draftQuick, setDraftQuick] = useState<string[]>([]);
   const terminalHost = useRef<HTMLDivElement>(null);
   const terminal = useRef<Terminal | null>(null);
-  const sessionRef = useRef<string | null>(null);
-  const pending = useRef<Map<string, string[]>>(new Map());
+  const writtenSeq = useRef(-1);
 
   const quick = snapshot.settings.sshQuickCommands?.length
     ? snapshot.settings.sshQuickCommands
     : defaultQuick;
   const profiles = snapshot.settings.sshProfiles ?? [];
+  const connecting = ssh.status === 'connecting';
+  const error = localError || (ssh.status === 'error' && !ssh.id ? ssh.error : '');
 
-  const sameProfile = (p: { host: string; port: number; username: string }) =>
-    p.host === host.trim() && p.port === (Number(port) || 22) && p.username === username.trim();
+  const portNumber = () => {
+    const value = Number(port);
+    if (!Number.isInteger(value) || value < 1 || value > 65535) {
+      pushToast('warn', '端口需要在 1–65535 之间');
+      return null;
+    }
+    return value;
+  };
+
+  const sameProfile = (
+    p: { host: string; port: number; username: string },
+    targetHost = host.trim(),
+    targetPort = Number(port),
+    targetUser = username.trim(),
+  ) =>
+    p.host.trim().toLowerCase() === targetHost.toLowerCase() &&
+    p.port === targetPort &&
+    p.username.trim().toLowerCase() === targetUser.toLowerCase();
 
   const saveProfile = () => {
     if (!host.trim() || !username.trim()) {
       pushToast('warn', '请先填写主机和用户名');
       return;
     }
-    const existing = profiles.find(sameProfile);
-    const next = existing
-      ? profiles.map((p) =>
-          p.id === existing.id
-            ? { ...p, name: existing.name || `${username.trim()}@${host.trim()}` }
-            : p,
-        )
-      : [
-          {
-            id: crypto.randomUUID(),
-            name: `${username.trim()}@${host.trim()}`,
-            host: host.trim(),
-            port: Number(port) || 22,
-            username: username.trim(),
-            lastConnectedAt: 0,
-          },
-          ...profiles,
-        ];
+    const targetPort = portNumber();
+    if (!targetPort) return;
+    const latest = useApp.getState().snapshot;
+    const currentProfiles = latest?.settings.sshProfiles ?? [];
+    const existing = currentProfiles.find((p) =>
+      sameProfile(p, host.trim(), targetPort, username.trim()),
+    );
+    if (existing) {
+      pushToast('info', '这台服务器已在常用列表中');
+      return;
+    }
+    const next = [
+      {
+        id: crypto.randomUUID(),
+        name: `${username.trim()}@${host.trim()}`,
+        host: host.trim(),
+        port: targetPort,
+        username: username.trim(),
+        lastConnectedAt: 0,
+      },
+      ...currentProfiles,
+    ];
     void updateSettings({ sshProfiles: next });
-    pushToast('ok', existing ? '常用服务器已更新' : '已保存到常用服务器');
+    pushToast('ok', '已保存到常用服务器');
   };
 
   const removeProfile = (id: string) => {
-    void updateSettings({ sshProfiles: profiles.filter((p) => p.id !== id) });
+    if (!window.confirm('删除这条常用服务器？')) return;
+    const currentProfiles = useApp.getState().snapshot?.settings.sshProfiles ?? [];
+    void updateSettings({ sshProfiles: currentProfiles.filter((p) => p.id !== id) });
   };
 
   const useProfile = (profile: (typeof profiles)[number]) => {
@@ -91,31 +117,14 @@ export function Ssh() {
     setPort(String(profile.port));
     setUsername(profile.username);
     setPassword('');
-    setError('');
+    setLocalError('');
   };
 
+  // Re-create the terminal whenever a new session id appears. The session
+  // itself lives outside this component, so switching pages no longer kills
+  // the SSH connection.
   useEffect(() => {
-    return bridge.onSsh((event: SshEvent) => {
-      if (event.id !== sessionRef.current) return;
-      if (event.kind === 'data' && event.data) {
-        if (terminal.current) terminal.current.write(event.data);
-        else {
-          const list = pending.current.get(event.id) ?? [];
-          list.push(event.data);
-          pending.current.set(event.id, list);
-        }
-      } else if (event.kind === 'closed') {
-        setStatus('closed');
-        terminal.current?.write('\r\n\x1b[38;5;244m[SSH 会话已关闭]\x1b[0m\r\n');
-      } else if (event.kind === 'error') {
-        setStatus('error');
-        setError(event.message ?? 'SSH 错误');
-      }
-    });
-  }, []);
-
-  useEffect(() => {
-    if (!sessionId || !terminalHost.current) return;
+    if (!ssh.id || !terminalHost.current) return;
     const term = new Terminal({
       cursorBlink: true,
       fontFamily: '"JetBrains Mono Variable", Consolas, monospace',
@@ -142,8 +151,11 @@ export function Ssh() {
     term.open(terminalHost.current);
     addon.fit();
     terminal.current = term;
-    (pending.current.get(sessionId) ?? []).forEach((chunk) => term.write(chunk));
-    pending.current.delete(sessionId);
+    writtenSeq.current = -1;
+    for (const chunk of getSshState().output) {
+      term.write(chunk.data);
+      writtenSeq.current = Math.max(writtenSeq.current, chunk.seq);
+    }
     const resize = new ResizeObserver(() => {
       try {
         addon.fit();
@@ -157,58 +169,61 @@ export function Ssh() {
       resize.disconnect();
       term.dispose();
       terminal.current = null;
+      writtenSeq.current = -1;
     };
-  }, [sessionId]);
+  }, [ssh.id]);
 
+  // Stream new output into the terminal without replaying the buffer.
   useEffect(() => {
-    return () => {
-      if (sessionRef.current) void bridge.sshDisconnect(sessionRef.current);
-      sessionRef.current = null;
-    };
-  }, []);
+    const term = terminal.current;
+    if (!term) return;
+    for (const chunk of ssh.output) {
+      if (chunk.seq > writtenSeq.current) {
+        term.write(chunk.data);
+        writtenSeq.current = chunk.seq;
+      }
+    }
+  }, [ssh.output]);
 
   const connect = async () => {
     if (!host.trim() || !username.trim()) {
       pushToast('warn', '请填写主机和用户名');
       return;
     }
-    setConnecting(true);
-    setError('');
+    const targetPort = portNumber();
+    if (!targetPort) return;
+    setLocalError('');
     try {
-      const id = await bridge.sshConnect({
+      await connectSsh({
         host: host.trim(),
-        port: Number(port) || 22,
+        port: targetPort,
         username: username.trim(),
         password,
         cols: 100,
         rows: 30,
       });
-      sessionRef.current = id;
-      setSessionId(id);
-      setStatus('connected');
       setPassword('');
-      const existing = profiles.find(sameProfile);
+      // Read the latest snapshot instead of the render-time closure: another
+      // settings update may have landed while the connection was opening.
+      const latestProfiles = useApp.getState().snapshot?.settings.sshProfiles ?? [];
+      const existing = latestProfiles.find((p) =>
+        sameProfile(p, host.trim(), targetPort, username.trim()),
+      );
       if (existing) {
         void updateSettings({
-          sshProfiles: profiles.map((p) =>
+          sshProfiles: latestProfiles.map((p) =>
             p.id === existing.id ? { ...p, lastConnectedAt: Date.now() } : p,
           ),
         });
       }
     } catch (err) {
-      setError(String(err));
-      setStatus('error');
-    } finally {
-      setConnecting(false);
+      setLocalError(String(err));
     }
   };
 
   const send = (text: string) => {
-    if (!sessionRef.current || !text) return;
-    void bridge.sshWrite(sessionRef.current, `${text}\r`).catch((err) => {
-      setError(String(err));
-      setStatus('error');
-    });
+    if (!ssh.id || !text) return;
+    writeSsh(`${text}\r`);
     setHistory((h) => [...h.filter((item) => item !== text).slice(-30), text]);
     setHistoryIndex(-1);
     setInput('');
@@ -216,10 +231,8 @@ export function Ssh() {
   };
 
   const disconnect = () => {
-    if (sessionRef.current) void bridge.sshDisconnect(sessionRef.current);
-    sessionRef.current = null;
-    setSessionId(null);
-    setStatus('idle');
+    disconnectSsh();
+    setLocalError('');
     setInput('');
   };
 
@@ -240,14 +253,24 @@ export function Ssh() {
             <Badge tone={snapshot.sshSessions > 0 ? 'ok' : 'neutral'} dot>
               SSH {snapshot.sshSessions} 台在线
             </Badge>
-            {sessionId ? (
-            <Badge
-              tone={status === 'connected' ? 'ok' : status === 'error' ? 'bad' : 'warn'}
-              dot
-              pulse={status === 'connected'}
-            >
-              {status === 'connected' ? '已连接' : status === 'error' ? '连接错误' : '已关闭'}
-            </Badge>
+            {ssh.id ? (
+              <Badge
+                tone={
+                  ssh.status === 'connected'
+                    ? 'ok'
+                    : ssh.status === 'error'
+                      ? 'bad'
+                      : 'warn'
+                }
+                dot
+                pulse={ssh.status === 'connected'}
+              >
+                {ssh.status === 'connected'
+                  ? '已连接'
+                  : ssh.status === 'error'
+                    ? '连接错误'
+                    : '已关闭'}
+              </Badge>
             ) : (
               <Badge tone="neutral" dot>未连接</Badge>
             )}
@@ -255,7 +278,7 @@ export function Ssh() {
         }
       />
 
-      {!sessionId ? (
+      {!ssh.id ? (
         <div className="mt-6 grid grid-cols-[minmax(0,1fr)_320px] items-start gap-5">
           <section className="card overflow-hidden">
             <div className="border-b border-line/70 px-5 py-4">
@@ -348,8 +371,8 @@ export function Ssh() {
                   填写连接信息后点“保存常用”，下次可直接选回，不需要重新输入。
                 </div>
               ) : (
-                <div className="mt-2 space-y-1.5">
-                  {profiles.slice(0, 6).map((profile) => (
+                <div className="mt-2 max-h-[320px] space-y-1.5 overflow-y-auto pr-0.5">
+                  {profiles.map((profile) => (
                     <div
                       key={profile.id}
                       className="group flex items-center gap-1 rounded-[7px] border border-line/60 bg-surface px-2 py-1.5"
@@ -362,6 +385,11 @@ export function Ssh() {
                         <div className="truncate font-mono text-[9px] text-ink-4">
                           {profile.username}@{profile.host}:{profile.port}
                         </div>
+                        {profile.lastConnectedAt > 0 && (
+                          <div className="mt-0.5 text-[8.5px] text-ink-4">
+                            最近连接 {new Date(profile.lastConnectedAt).toLocaleDateString('zh-CN')}
+                          </div>
+                        )}
                       </button>
                       <button
                         onClick={() => removeProfile(profile.id)}
@@ -407,11 +435,11 @@ export function Ssh() {
           <div className="flex items-center justify-between border-b border-white/[0.07] px-4 py-3">
             <div className="flex items-center gap-2.5">
               <StatusDot
-                tone={status === 'connected' ? 'ok' : status === 'error' ? 'bad' : 'warn'}
-                pulse={status === 'connected'}
+                tone={ssh.status === 'connected' ? 'ok' : ssh.status === 'error' ? 'bad' : 'warn'}
+                pulse={ssh.status === 'connected'}
               />
               <span className="font-mono text-[11px] text-white/80">
-                {username}@{host}:{port}
+                {ssh.username}@{ssh.host}:{ssh.port}
               </span>
               <span className="text-[10px] text-white/30">SSH · PTY</span>
             </div>
@@ -497,16 +525,10 @@ export function Ssh() {
             </form>
             <div className="mt-2 flex items-center gap-3 text-[9px] text-white/25">
               <span>↑↓ 历史</span>
-              <button
-                onClick={() => void bridge.sshWrite(sessionRef.current!, '\u0003')}
-                className="hover:text-white/60"
-              >
+              <button onClick={() => writeSsh('\u0003')} className="hover:text-white/60">
                 Ctrl+C
               </button>
-              <button
-                onClick={() => void bridge.sshWrite(sessionRef.current!, '\u0004')}
-                className="hover:text-white/60"
-              >
+              <button onClick={() => writeSsh('\u0004')} className="hover:text-white/60">
                 Ctrl+D
               </button>
               <span className="ml-auto">主机密钥首次自动接受</span>

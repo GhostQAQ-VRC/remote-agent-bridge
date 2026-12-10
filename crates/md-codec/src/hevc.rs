@@ -19,6 +19,7 @@ mod win {
         width: u32,
         height: u32,
         fps: u32,
+        bitrate: u32,
         force_keyframe: bool,
     }
 
@@ -193,6 +194,7 @@ mod win {
                     width: 0,
                     height: 0,
                     fps,
+                    bitrate: bitrate_bps.max(300_000),
                     force_keyframe: true,
                 })
             }
@@ -269,18 +271,19 @@ mod win {
                     pEvents: std::mem::ManuallyDrop::new(None),
                 };
                 let mut status = 0u32;
-                match self.transform.ProcessOutput(
-                    0,
-                    std::slice::from_mut(&mut output),
-                    &mut status,
-                ) {
+                let processed =
+                    self.transform
+                        .ProcessOutput(0, std::slice::from_mut(&mut output), &mut status);
+                // Take the sample out of ManuallyDrop before handling errors:
+                // otherwise early returns leak the COM sample.
+                let sample = output.pSample.take();
+                match processed {
                     Ok(()) => {}
                     Err(err) if err.code() == MF_E_TRANSFORM_NEED_MORE_INPUT => return Ok(None),
                     Err(err) => {
                         return Err(CodecError::Encoder(format!("HEVC output: {err}")));
                     }
                 }
-                let sample = output.pSample.take();
                 let Some(sample) = sample else {
                     return Ok(None);
                 };
@@ -311,7 +314,7 @@ mod win {
 
         fn reconfigure(&mut self, width: u32, height: u32) -> Result<(), CodecError> {
             unsafe {
-                let out_type = make_output_type(width, height, self.fps, 4_000_000)?;
+                let out_type = make_output_type(width, height, self.fps, self.bitrate)?;
                 self.transform
                     .SetOutputType(0, &out_type, 0)
                     .map_err(mf_err)?;

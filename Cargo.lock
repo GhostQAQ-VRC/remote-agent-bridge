@@ -2727,7 +2727,7 @@ checksum = "47e1ffaa40ddd1f3ed91f717a33c8c0ee23fff369e3aa8772b9605cc1d22f4c3"
 
 [[package]]
 name = "md-capture"
-version = "0.3.8"
+version = "0.3.9"
 dependencies = [
  "half",
  "serde",
@@ -2737,7 +2737,7 @@ dependencies = [
 
 [[package]]
 name = "md-cli"
-version = "0.3.8"
+version = "0.3.9"
 dependencies = [
  "anyhow",
  "clap",
@@ -2752,7 +2752,7 @@ dependencies = [
 
 [[package]]
 name = "md-codec"
-version = "0.3.8"
+version = "0.3.9"
 dependencies = [
  "openh264",
  "rayon",
@@ -2762,7 +2762,7 @@ dependencies = [
 
 [[package]]
 name = "md-core"
-version = "0.3.8"
+version = "0.3.9"
 dependencies = [
  "argon2",
  "base64 0.22.1",
@@ -2787,7 +2787,7 @@ dependencies = [
 
 [[package]]
 name = "md-input"
-version = "0.3.8"
+version = "0.3.9"
 dependencies = [
  "md-capture",
  "thiserror 2.0.21",
@@ -2796,7 +2796,7 @@ dependencies = [
 
 [[package]]
 name = "md-mcp"
-version = "0.3.8"
+version = "0.3.9"
 dependencies = [
  "anyhow",
  "arboard",
@@ -2812,7 +2812,7 @@ dependencies = [
 
 [[package]]
 name = "md-server"
-version = "0.3.8"
+version = "0.3.9"
 dependencies = [
  "axum",
  "clap",
@@ -2826,7 +2826,7 @@ dependencies = [
 
 [[package]]
 name = "md-transport"
-version = "0.3.8"
+version = "0.3.9"
 dependencies = [
  "ed25519-dalek",
  "md-core",
@@ -2837,7 +2837,7 @@ dependencies = [
 
 [[package]]
 name = "md-underlay"
-version = "0.3.8"
+version = "0.3.9"
 dependencies = [
  "if-addrs",
  "md-core",
@@ -2872,7 +2872,7 @@ dependencies = [
 
 [[package]]
 name = "meshdesk"
-version = "0.3.8"
+version = "0.3.9"
 dependencies = [
  "anyhow",
  "arboard",
@@ -2880,6 +2880,7 @@ dependencies = [
  "axum",
  "base64 0.22.1",
  "futures-util",
+ "idna",
  "md-capture",
  "md-codec",
  "md-core",
@@ -2903,6 +2904,7 @@ dependencies = [
  "tracing",
  "tracing-appender",
  "tracing-subscriber",
+ "url",
  "uuid",
 ]
 

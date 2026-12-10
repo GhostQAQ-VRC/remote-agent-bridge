@@ -527,13 +527,18 @@ async fn run_inner(
     let mut frames_window = 0u64;
     let mut bytes_window = 0u64;
     let mut rtt_ms = ctx.route.as_ref().and_then(|r| r.rtt_ms).unwrap_or(0);
+    // RTT must be measured with the local monotonic clock: the echoed
+    // timestamp comes from the peer and its clock may be skewed.
+    let mut pending_ping: Option<(u64, std::time::Instant)> = None;
     ping_tick.tick().await;
 
     let reason = loop {
         tokio::select! {
             _ = cancel.cancelled() => break "已断开连接".to_string(),
             _ = ping_tick.tick() => {
-                if connection.writer.write_control(&protocol::ping(now_ms())).await.is_err() {
+                let stamp = now_ms();
+                pending_ping = Some((stamp, std::time::Instant::now()));
+                if connection.writer.write_control(&protocol::ping(stamp)).await.is_err() {
                     break "连接已断开".to_string();
                 }
             }
@@ -682,11 +687,23 @@ async fn run_inner(
                             continue;
                         }
                         let request_id = uuid::Uuid::new_v4().to_string();
+                        let args_json = args.to_string();
+                        // A single oversized tool argument must not tear down
+                        // the whole session: reject just this call.
+                        if args_json.len() + tool.len() + 1024
+                            > md_core::framing::MAX_FRAME_LEN
+                        {
+                            let _ = reply.send(Err(format!(
+                                "MCP 调用参数过大（{} 字节），超过单帧上限",
+                                args_json.len()
+                            )));
+                            continue;
+                        }
                         let control = pb::Control {
                             msg: Some(pb::control::Msg::McpCall(pb::McpCall {
                                 request_id: request_id.clone(),
                                 tool,
-                                args_json: args.to_string(),
+                                args_json,
                             })),
                         };
                         if connection.writer.write_control(&control).await.is_err() {
@@ -708,7 +725,15 @@ async fn run_inner(
                         let Ok(control) = protocol::decode_control(&frame.payload) else { continue };
                         match control.msg {
                             Some(pb::control::Msg::Pong(pong)) => {
-                                rtt_ms = now_ms().saturating_sub(pong.t_ms).min(u32::MAX as u64) as u32;
+                                if let Some((stamp, sent_at)) = pending_ping.take() {
+                                    if stamp == pong.t_ms {
+                                        rtt_ms = sent_at
+                                            .elapsed()
+                                            .as_millis()
+                                            .min(u32::MAX as u128)
+                                            as u32;
+                                    }
+                                }
                             }
                             Some(pb::control::Msg::Ping(ping)) => {
                                 let _ = connection.writer.write_control(&protocol::pong(ping.t_ms)).await;

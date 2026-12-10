@@ -1,7 +1,7 @@
 # MeshDesk 交接摘要
 
 > 日期：2026-12-10  
-> 当前版本：**0.3.8**  
+> 当前版本：**0.3.9**  
 > 用途：对话上下文交接；下一轮可直接阅读本文件恢复项目状态。
 
 ---
@@ -11,17 +11,16 @@
 | 项目 | 值 |
 |---|---|
 | 远程仓库 | `https://github.com/GhostQAQ-VRC/remote-agent-bridge` |
-| 远程 main | `a90e86605fa35643ee68edefdb5278d7d18c16a9` |
-| 本地 main | `4925cd0`（与远程 hash 不同，但 tree 一致） |
-| 当前 tag | `v0.3.8` |
-| Release | https://github.com/GhostQAQ-VRC/remote-agent-bridge/releases/tag/v0.3.8 |
+| 远程 main（0.3.9 发布前） | `f5590557e507148c5ad4a5e6f670189f751a9ad5` |
+| 当前 tag | `v0.3.9` |
+| Release | https://github.com/GhostQAQ-VRC/remote-agent-bridge/releases/tag/v0.3.9 |
 
 ### 发布资产
 
-- `MeshDesk-0.3.8-windows-x64.exe`
-- `MeshDesk-0.3.8-windows-x64-full.zip`（推荐，含 EasyTier / N2N / FRP）
-- `md-mcp-0.3.8-windows-x64.exe`
-- `md-server-0.3.8-windows-x64.exe`
+- `MeshDesk-0.3.9-windows-x64.exe`
+- `MeshDesk-0.3.9-windows-x64-full.zip`（推荐，含 EasyTier / N2N / FRP）
+- `md-mcp-0.3.9-windows-x64.exe`
+- `md-server-0.3.9-windows-x64.exe`
 
 ### Git 注意
 
@@ -251,9 +250,9 @@ target/release/md-server.exe
 ### Full zip 内容
 
 ```text
-MeshDesk-0.3.8-windows-x64.exe
-md-mcp-0.3.8-windows-x64.exe
-md-server-0.3.8-windows-x64.exe
+MeshDesk-0.3.9-windows-x64.exe
+md-mcp-0.3.9-windows-x64.exe
+md-server-0.3.9-windows-x64.exe
 easytier/
 frp/
 n2n/
@@ -312,3 +311,30 @@ README.md
 - 当前没有第二台目标设备在线，因此还不能建立远程会话。
 - 不要把 `state.json` 中的 `networkSecret`、token、密码打印到对话或日志。
 - 不要上传包含真实桌面的截图；测试截图仅限应用窗口。
+
+## 8. 第三轮审查修复（2026-12-10，未发布）
+
+`CODE_REVIEW_3.md` 的 4 项新增 P0、20 项新增 P1 及遗留 P0 已处理，详见 `CHANGELOG.md`
+的 Unreleased 段和 `docs/VERIFICATION.md` §11。关键变化：
+
+- 日志脱敏重写：单/双引号、`=`/`:`、大小写、URL userinfo、全部出现；非 UTF-8 不再断流；
+  EasyTier 改用 `--file-log-level off`，其自有未脱敏日志文件不再产生。
+- N2N：community/supernode/key 必填，`N2N_KEY` 环境变量传密钥，显式 `-A4`，管理员权限错误
+  有明确提示。
+- SSH：known_hosts 损坏即隔离并拒绝连接、原子写、进程级共享表、host 归一化（末尾点、
+  `127.1`、IPv6、IDN）、指纹变化有专门提示。
+- SSH 会话提到页面外的 store，切页不再断连；侧栏在线数现在可以 > 1。
+- 托盘失败禁用“关闭到托盘”；`--minimized` 只隐藏首次加载；autostart 只在启用时写注册表。
+- MCP 先鉴权再读 body，CORS 只回显回环/WebView 来源；主机审计不再记录文件内容且
+  `ok` 反映真实结果。
+- 主机发送队列改为有界（8）+ 5 秒控制超时；慢链路丢视频帧而不是无限堆积。
+- FRP TOML 由后端生成；`console,file` 时 frpc 自有日志与 MeshDesk 管道日志分文件。
+- 硬件 H.264 不再返回陈旧帧；流变化选择 H.264 并刷新尺寸；HEVC 重配置使用实际码率并在
+  错误路径释放 sample；DXGI `ACCESS_LOST` 优先上报。
+
+验证：`cargo test --workspace` 45 passed；clippy 0 warning；前端构建和
+`tauri build --no-bundle` 通过；真实 EasyTier 日志中测试密钥 0 次、`<redacted>` 9 次；
+autostart 哑值在 `startWithWindows=false` 启动后仍存在；无头 UI 验证 SSH 切页会话保持。
+
+Git 仍未提交；发布时继续按 §5 的 GitHub REST API 流程，并注意 N2N GPL 源码归档需随
+release 附件提供（见 `sidecars/n2n/README.md`）。

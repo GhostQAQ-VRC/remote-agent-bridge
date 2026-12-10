@@ -14,11 +14,19 @@ mod update;
 use md_core::identity::Identity;
 use md_core::settings::{data_dir, Persisted};
 use runtime::Runtime;
-use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Once};
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::TrayIconBuilder;
 use tauri::Manager;
 use tauri_plugin_autostart::{MacosLauncher, ManagerExt};
+
+/// Tray availability decides whether closing the window may hide it. Without a
+/// tray there is no way back, so the close button must exit instead.
+static TRAY_AVAILABLE: AtomicBool = AtomicBool::new(false);
+/// `--minimized` is a process-wide flag but page loads happen on every
+/// reload; only the first load should hide the window.
+static HIDE_ON_FIRST_LOAD: Once = Once::new();
 
 pub fn run() {
     let data_dir = std::env::var_os("MESHDESK_DATA_DIR")
@@ -43,9 +51,11 @@ pub fn run() {
             Some(vec!["--minimized"]),
         ))
         .on_page_load(|webview, _payload| {
-            if std::env::args().any(|arg| arg == "--minimized") {
-                let _ = webview.window().hide();
-            }
+            HIDE_ON_FIRST_LOAD.call_once(|| {
+                if std::env::args().any(|arg| arg == "--minimized") {
+                    let _ = webview.window().hide();
+                }
+            });
         })
         .setup(move |app| {
             let media = tauri::async_runtime::block_on(media::MediaHub::start())?;
@@ -57,11 +67,20 @@ pub fn run() {
                 media,
             );
             app.manage(runtime.clone());
-            if let Err(err) = setup_tray(app) {
-                tracing::warn!(%err, "tray icon setup failed");
+            match setup_tray(app) {
+                Ok(()) => TRAY_AVAILABLE.store(true, Ordering::SeqCst),
+                Err(err) => {
+                    TRAY_AVAILABLE.store(false, Ordering::SeqCst);
+                    tracing::warn!(%err, "tray icon setup failed; minimize-to-tray disabled");
+                }
             }
-            if let Err(err) = sync_autostart(app, runtime.settings().start_with_windows) {
-                tracing::warn!(%err, "autostart sync failed");
+            // Only re-register when the user enabled autostart. Calling
+            // disable() on every launch would silently remove a startup entry
+            // the user created through other tools.
+            if runtime.settings().start_with_windows {
+                if let Err(err) = sync_autostart(app, true) {
+                    tracing::warn!(%err, "autostart sync failed");
+                }
             }
             let start_minimized = std::env::args().any(|arg| arg == "--minimized");
             let handle = app.handle().clone();
@@ -83,6 +102,7 @@ pub fn run() {
                 }
             });
             tauri::async_runtime::spawn(async move {
+                runtime.start_sidecar_monitor();
                 runtime.start_discovery();
                 if runtime.settings().host_enabled && runtime.password_set() {
                     if let Err(err) = runtime.start_host().await {
@@ -122,7 +142,9 @@ pub fn run() {
         .on_window_event(|window, event| {
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {
                 let runtime = window.app_handle().state::<Runtime>();
-                if runtime.settings().minimize_to_tray {
+                let can_hide =
+                    runtime.settings().minimize_to_tray && TRAY_AVAILABLE.load(Ordering::SeqCst);
+                if can_hide {
                     api.prevent_close();
                     let _ = window.hide();
                 } else {
@@ -134,12 +156,12 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             commands::get_state,
             commands::get_easytier_toml,
+            commands::get_frp_toml,
             commands::get_codec_caps,
             commands::ssh_connect,
             commands::ssh_write,
             commands::ssh_disconnect,
             commands::start_easytier_elevated,
-            diagnose::diagnose_underlay,
             diagnose::diagnose_underlay,
             update::check_update,
             update::open_release,

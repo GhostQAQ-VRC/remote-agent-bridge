@@ -241,11 +241,10 @@ export function NetworkSettings() {
     key: K,
     value: Partial<Settings['underlays'][K]>,
   ) => {
+    // Send only this underlay key. The store merges it into the latest
+    // settings, so concurrent edits to other underlays are not overwritten.
     void updateSettings({
-      underlays: {
-        ...u,
-        [key]: { ...u[key], ...value },
-      } as Settings['underlays'],
+      underlays: { [key]: value } as unknown as Settings['underlays'],
     });
   };
 
@@ -304,44 +303,16 @@ export function NetworkSettings() {
     return state.result?.ok ? 'ok' : 'warn';
   };
 
-  const copyFrpConfig = () => {
-    const f = u.frp;
-    const lines = [
-      `serverAddr = "${f.server}"`,
-      `serverPort = ${f.serverPort}`,
-      ...(f.user ? [`user = "${f.user}"`] : []),
-      'auth.method = "token"',
-      `auth.token = "${f.token}"`,
-      `transport.protocol = "${f.protocol}"`,
-      `transport.tls.enable = ${f.tlsEnabled}`,
-      ...(f.tlsServerName ? [`transport.tls.serverName = "${f.tlsServerName}"`] : []),
-      ...(f.tlsCaFile ? [`transport.tls.trustedCaFile = "${f.tlsCaFile}"`] : []),
-      ...(f.tlsCertFile ? [`transport.tls.certFile = "${f.tlsCertFile}"`] : []),
-      ...(f.tlsKeyFile ? [`transport.tls.keyFile = "${f.tlsKeyFile}"`] : []),
-      `log.level = "${f.logLevel}"`,
-      `log.maxDays = ${f.logMaxDays}`,
-      `log.to = "${f.logTo}"`,
-      '',
-      '[[proxies]]',
-      `name = "${f.proxyName}"`,
-      'type = "tcp"',
-      `localIP = "${f.localIp}"`,
-      `localPort = ${f.localPort}`,
-      `remotePort = ${f.remotePort}`,
-      `transport.useEncryption = ${f.useEncryption}`,
-      `transport.useCompression = ${f.useCompression}`,
-      ...(f.bandwidthLimit ? [`transport.bandwidthLimit = "${f.bandwidthLimit}"`] : []),
-      ...(f.healthCheckType !== 'none'
-        ? [
-            `healthCheck.type = "${f.healthCheckType}"`,
-            `healthCheck.timeoutSeconds = ${f.healthCheckTimeoutSeconds}`,
-            `healthCheck.maxFailed = ${f.healthCheckMaxFailed}`,
-            `healthCheck.intervalSeconds = ${f.healthCheckIntervalSeconds}`,
-          ]
-        : []),
-    ];
-    void navigator.clipboard.writeText(lines.join('\n'));
-    pushToast('ok', 'frpc.toml 配置已复制');
+  const copyFrpConfig = async () => {
+    try {
+      // Generate the TOML in Rust (same writer the sidecar uses) so values
+      // are escaped correctly instead of being interpolated in the browser.
+      const toml = await bridge.getFrpToml();
+      await navigator.clipboard.writeText(toml);
+      pushToast('ok', 'frpc.toml 配置已复制');
+    } catch (err) {
+      pushToast('error', `复制 frpc.toml 失败：${String(err)}`);
+    }
   };
 
   const easy = u.easytier;
@@ -1212,6 +1183,10 @@ export function NetworkSettings() {
                 </div>
               </Field>
             </div>
+            <SettingsNote icon={<Info size={10.5} />}>
+              N2N 需要 TAP 网卡和管理员权限；Community、Supernode 与密钥均为必填。留空会被拒绝，
+              避免静默连接公共 supernode 或以明文传输。
+            </SettingsNote>
             <UnderlayDiagnostics
               kind="n2n"
               state={diag.n2n}
@@ -1504,8 +1479,8 @@ export function NetworkSettings() {
               <div className="flex items-start gap-2">
                 <div className="min-w-0 flex-1">
                   <SettingsNote icon={<Info size={10.5} />}>
-                    以上参数会写入 frpc.toml。MeshDesk 不会自动启动 frpc；请用“诊断连接”检查 frps 可达性、
-                    frpc 进程与本机监听端口。
+                    以上参数会写入 frpc.toml；启用后 MeshDesk 会自动启动内置 frpc，并在停止开关时结束进程。
+                    可用“诊断连接”检查 frps 可达性、frpc 进程与本机监听端口。
                   </SettingsNote>
                 </div>
                 <Button
@@ -1513,7 +1488,7 @@ export function NetworkSettings() {
                   variant="secondary"
                   icon={<Copy size={12} />}
                   className="shrink-0"
-                  onClick={copyFrpConfig}
+                  onClick={() => void copyFrpConfig()}
                 >
                   复制 frpc.toml
                 </Button>
