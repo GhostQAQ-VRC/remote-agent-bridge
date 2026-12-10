@@ -29,3 +29,4 @@
 # Portable sidecar copy and generated full package (sidecar source lives in sidecars/)
 /release/easytier/
 /release/*-full.zip
+/release/*-source.tar.gz
