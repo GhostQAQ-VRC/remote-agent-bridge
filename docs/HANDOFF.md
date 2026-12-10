@@ -11,9 +11,10 @@
 | 项目 | 值 |
 |---|---|
 | 远程仓库 | `https://github.com/GhostQAQ-VRC/remote-agent-bridge` |
-| 远程 main（0.3.9 发布前） | `f5590557e507148c5ad4a5e6f670189f751a9ad5` |
+| 远程 main（0.3.9） | `0a62ac1003576d6e419fd5527cae7f0b74cbd375` |
 | 当前 tag | `v0.3.9` |
 | Release | https://github.com/GhostQAQ-VRC/remote-agent-bridge/releases/tag/v0.3.9 |
+| Release id | `476100107` |
 
 ### 发布资产
 
@@ -24,10 +25,12 @@
 
 ### Git 注意
 
-- 本地与远程历史 hash 不同，但 tree 相同。
-- 直接 `git fetch` / `git push` 曾因网络 pack 失败；此前一直使用 GitHub REST API 创建 blob/tree/commit/ref。
-- 不要 force push。远程 `main` 以 `a90e866` 为准。
-- 发布资产通过 `uploads.github.com` 上传。
+- 0.3.9 已将本地提交重放到远程 `f559055` 之上，普通 `git push origin main` 成功；远程 `main` 以
+  `0a62ac1` 为准。
+- `git fetch` / `git push` 本次均可用，不再需要 GitHub REST API 创建 blob/tree/commit/ref。
+- 不要 force push。
+- 发布资产通过 `uploads.github.com` 上传；四个资产的 `sha256` digest 与本地 `release/SHA256SUMS.txt`
+  完全一致。
 
 ---
 
@@ -259,15 +262,17 @@ n2n/
 README.md
 ```
 
-### GitHub 发布流程
+### GitHub 发布流程（0.3.9 实际使用）
 
-1. 通过 `git credential fill` 获取 token（不要打印）。
-2. 用 GitHub REST API 创建 blob；文本文件必须用 `git cat-file blob HEAD:path` 的归一化内容，不能直接用工作区 CRLF 文件。
-3. 用 `base_tree` + 变更 entries 创建 tree，确认 tree SHA 与本地 `git rev-parse HEAD^{tree}` 一致。
-4. 创建 commit，parent 指向远程 main。
-5. 更新 `refs/heads/main`。
-6. 创建 annotated tag 和 release。
-7. 通过 `uploads.github.com` 上传 assets。
+1. 更新 `Cargo.toml` / `package.json` / `tauri.conf.json` 版本，构建三个二进制和 full zip。
+2. `git fetch origin main`，确认远程 main；将本地提交重放到远程 main 之上（`git reset --soft origin/main` 后重新提交）。
+3. `git push origin main`（本次普通 push 成功，不再需要 REST API 创建 blob/tree）。
+4. `git tag -a v0.3.9 -m "..." && git push origin v0.3.9`。
+5. 通过 `git credential fill` 获取 token（不要打印），POST `/repos/.../releases` 创建 release。
+6. 用 `uploads.github.com` 上传四个资产；用 release API 核对返回的 `sha256` digest 与本地
+   `release/SHA256SUMS.txt` 一致。
+7. 发布后在 `release/` 保留同版本 exe、`SHA256SUMS.txt` 和 `README.md`；full zip 是 release
+   asset，git 忽略。
 
 ---
 
